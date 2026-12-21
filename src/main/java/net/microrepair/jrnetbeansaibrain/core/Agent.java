@@ -89,6 +89,10 @@ public final class Agent {
         public int outputTokens;
         public long millis;
         public boolean stepLimit;
+        /** What the tools changed in this message (null = nothing), for "Undo these changes". */
+        public ChangeJournal.Turn changes;
+        /** "3 e-mail addresses, 1 password/key" hidden by the privacy filter in this message ("" = none). */
+        public String privacy = "";
     }
 
     private static final int CONTEXT_BUDGET_CHARS = 260_000;
@@ -104,6 +108,18 @@ public final class Agent {
     private int maxSteps;
     private final List<Map<String, Object>> messages = new ArrayList<>();
     private volatile boolean stop;
+    private final PrivacyGuard.Vault vault = new PrivacyGuard.Vault();
+    private volatile java.util.function.BooleanSupplier privacyOn = () -> false;
+    private volatile java.util.function.Supplier<List<String>> privateWords = List::of;
+    /** message -> {content it had, scrubbed content}: history is scrubbed again for every request. */
+    private final Map<Map<String, Object>, String[]> scrubCache = new java.util.IdentityHashMap<>();
+    private List<String> cacheWords = List.of();
+    private volatile Stats lastStats;
+
+    /** Totals of the last message, also when it was stopped or failed (null before the first). */
+    public Stats lastStats() {
+        return lastStats;
+    }
 
     public Agent(ChatClient client, Tools tools, java.util.function.Supplier<String> systemPrompt, int maxSteps) {
         this.client = client;
@@ -128,6 +144,27 @@ public final class Agent {
 
     public void reset() {
         messages.clear();
+        vault.clear();
+        scrubCache.clear();
+    }
+
+    /**
+     * Privacy filter: when {@code on} says so for a request, private values in everything sent (system
+     * prompt, messages, tool results, tool arguments) become placeholders, data files cannot be read, and
+     * the placeholders in the answer and in tool arguments are put back before they are shown or used. The
+     * history itself keeps the real values, so switching provider or turning the filter off is safe.
+     */
+    public void setPrivacy(java.util.function.BooleanSupplier on, java.util.function.Supplier<List<String>> words) {
+        privacyOn = on == null ? () -> false : on;
+        privateWords = words == null ? List::of : words;
+    }
+
+    public boolean privacyActive() {
+        try {
+            return privacyOn.getAsBoolean();
+        } catch (RuntimeException ex) {
+            return true;
+        }
     }
 
     public void cancel() {
@@ -159,6 +196,8 @@ public final class Agent {
         Map<String, Integer> seen = new HashMap<>();
         tools.setSinks(l::toolProgress, l::plan);
         boolean nudged = false;
+        Map<String, Integer> vaultBefore = vault.counts();
+        tools.journal().begin();
         try {
             for (int step = 1; ; step++) {
                 if (stop) {
@@ -175,18 +214,28 @@ public final class Agent {
                 compact();
                 l.stepStart(step);
                 st.steps = step;
+                final boolean priv = privacyActive();
+                tools.setHidden(priv ? p -> PrivacyGuard.isDataFile(tools.ws.rel(p)) : null);
+                final StreamRestorer showText = new StreamRestorer(priv ? vault : null);
+                final StreamRestorer showThink = new StreamRestorer(priv ? vault : null);
                 // Claude needs the tool list whenever the history holds tool calls; its last-step calls are ignored.
                 boolean sendTools = !last || client instanceof AnthropicClient;
-                ChatClient.Reply r = client.chat(withSystem(), sendTools ? tools.definitions() : null,
+                ChatClient.Reply r = client.chat(withSystem(priv), sendTools ? tools.definitions() : null,
                         new ChatClient.Stream() {
                             @Override
                             public void thinking(String t) {
-                                l.thinking(t);
+                                String v = showThink.push(t);
+                                if (!v.isEmpty()) {
+                                    l.thinking(v);
+                                }
                             }
 
                             @Override
                             public void content(String t) {
-                                l.content(t);
+                                String v = showText.push(t);
+                                if (!v.isEmpty()) {
+                                    l.content(v);
+                                }
                             }
 
                             @Override
@@ -201,11 +250,23 @@ public final class Agent {
                         });
                 st.promptTokens += r.promptTokens;
                 st.outputTokens += r.outputTokens;
+                String restT = showThink.flush();
+                if (!restT.isEmpty()) {
+                    l.thinking(restT);
+                }
+                String restC = showText.flush();
+                if (!restC.isEmpty()) {
+                    l.content(restC);
+                }
 
-                String content = r.content.toString();
+                String content = priv ? PrivacyGuard.restore(r.content.toString(), vault) : r.content.toString();
                 List<Call> calls = new ArrayList<>();
                 for (Map<String, Object> tc : r.toolCalls) {
-                    calls.add(Call.from(tc));
+                    Call c = Call.from(tc);
+                    if (priv) {
+                        c = new Call(c.name, restoreArgs(c.args), c.badArgs, c.id);
+                    }
+                    calls.add(c);
                 }
                 if (last) {
                     calls.clear();
@@ -255,6 +316,17 @@ public final class Agent {
             }
         } finally {
             st.millis = System.currentTimeMillis() - start;
+            st.changes = tools.journal().end();
+            tools.setHidden(null);
+            Map<String, Integer> added = new java.util.LinkedHashMap<>();
+            vault.counts().forEach((k, v) -> {
+                int was = vaultBefore.getOrDefault(k, 0);
+                if (v > was) {
+                    added.put(k, v - was);
+                }
+            });
+            st.privacy = PrivacyGuard.describe(added);
+            lastStats = st;
         }
         l.done(st);
         return st;
@@ -332,11 +404,127 @@ public final class Agent {
         }
     }
 
-    private List<Map<String, Object>> withSystem() {
+    private List<Map<String, Object>> withSystem(boolean priv) {
         List<Map<String, Object>> all = new ArrayList<>(messages.size() + 1);
-        all.add(Json.obj("role", "system", "content", systemPrompt.get()));
-        all.addAll(messages);
+        if (!priv) {
+            all.add(Json.obj("role", "system", "content", systemPrompt.get()));
+            all.addAll(messages);
+            return all;
+        }
+        List<String> words = privateWords.get();
+        if (!words.equals(cacheWords)) {
+            scrubCache.clear();
+            cacheWords = List.copyOf(words);
+        }
+        all.add(Json.obj("role", "system", "content",
+                PrivacyGuard.placeholderNote() + "\n\n" + scrub(systemPrompt.get(), words)));
+        Map<String, Call> callsById = new HashMap<>();
+        for (Map<String, Object> m : messages) {
+            Map<String, Object> c = new java.util.LinkedHashMap<>(m);
+            String content = Json.str(m, "content", "");
+            if ("tool".equals(m.get("role"))) {
+                Call call = callsById.get(Json.str(m, "tool_call_id", ""));
+                if (call != null && "read_file".equals(call.name)
+                        && PrivacyGuard.isDataFile(Json.str(call.args, "path", ""))) {
+                    content = "[Not sent: this file holds data, not code (privacy filter).]";
+                }
+            }
+            String[] cached = scrubCache.get(m);
+            if (cached == null || !cached[0].equals(content)) {
+                cached = new String[] {content, scrub(content, words)};
+                scrubCache.put(m, cached);
+            }
+            c.put("content", cached[1]);
+            Object tcs = m.get("tool_calls");
+            if (tcs instanceof List) {
+                List<Object> out = new ArrayList<>();
+                for (Object o : (List<?>) tcs) {
+                    if (o instanceof Map) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> tc = (Map<String, Object>) o;
+                        Call call = Call.from(tc);
+                        if (!call.id.isEmpty()) {
+                            callsById.put(call.id, call);
+                        }
+                        out.add(deep(tc, t -> scrub(t, words)));
+                    } else {
+                        out.add(o);
+                    }
+                }
+                c.put("tool_calls", out);
+            }
+            all.add(c);
+        }
         return all;
+    }
+
+    private String scrub(String text, List<String> words) {
+        return text == null || text.isEmpty() ? text : PrivacyGuard.scrub(text, vault, words).text;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> restoreArgs(Map<String, Object> args) {
+        return (Map<String, Object>) deep(args, t -> PrivacyGuard.restore(t, vault));
+    }
+
+    /** A copy of a JSON value with every string passed through {@code f} (map keys stay). */
+    static Object deep(Object o, java.util.function.UnaryOperator<String> f) {
+        if (o instanceof String) {
+            return f.apply((String) o);
+        }
+        if (o instanceof Map) {
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : ((Map<?, ?>) o).entrySet()) {
+                m.put(String.valueOf(e.getKey()), deep(e.getValue(), f));
+            }
+            return m;
+        }
+        if (o instanceof List) {
+            List<Object> l = new ArrayList<>();
+            for (Object x : (List<?>) o) {
+                l.add(deep(x, f));
+            }
+            return l;
+        }
+        return o;
+    }
+
+    /**
+     * Puts placeholders back in streamed text for the chat window. A placeholder may arrive split over
+     * several chunks, so a tail that could be the start of one is held back until the next chunk.
+     */
+    static final class StreamRestorer {
+        private static final Pattern PARTIAL = Pattern.compile("_{1,2}|__[A-Z]+(?:_\\d*)?_?");
+        private final PrivacyGuard.Vault vault;
+        private final StringBuilder pending = new StringBuilder();
+
+        StreamRestorer(PrivacyGuard.Vault vault) {
+            this.vault = vault;
+        }
+
+        String push(String chunk) {
+            if (vault == null) {
+                return chunk;
+            }
+            pending.append(chunk);
+            int n = pending.length();
+            int cut = n;
+            for (int k = Math.max(0, n - 24); k < n; k++) {
+                if (pending.charAt(k) == '_' && PARTIAL.matcher(pending.subSequence(k, n)).matches()) {
+                    cut = k;
+                    break;
+                }
+            }
+            String out = pending.substring(0, cut);
+            pending.delete(0, cut);
+            return PrivacyGuard.restore(out, vault);
+        }
+
+        String flush() {
+            String out = pending.toString();
+            pending.setLength(0);
+            return vault == null ? out : PrivacyGuard.restore(out, vault);
+        }
     }
 
     /** Drop the content of old tool results when the conversation gets too long for the model. */

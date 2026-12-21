@@ -41,7 +41,7 @@ import java.util.Map;
  */
 public abstract class ChatClient {
 
-    public static final String VERSION = "0.3.0";
+    public static final String VERSION = "0.4.0";
 
     /** Receives the answer while it streams in. All methods are called on the caller's thread. */
     public interface Stream {
@@ -126,6 +126,39 @@ public abstract class ChatClient {
 
     /** Where requests go (for messages). */
     public abstract String endpoint();
+
+    /**
+     * True when the model runs outside this PC and the local network although the server answers locally: a local
+     * Ollama forwards its cloud models ("glm-5.3-flash:cloud") to ollama.com. May ask the server (not on the UI thread).
+     */
+    public boolean sendsToCloud() {
+        return isCloudModelName(model);
+    }
+
+    /** Ollama's names for models that run on ollama.com: "name:cloud" and "name:size-cloud". */
+    public static boolean isCloudModelName(String model) {
+        String m = model == null ? "" : model.trim().toLowerCase(java.util.Locale.ROOT);
+        return m.endsWith(":cloud") || m.endsWith("-cloud");
+    }
+
+    /** True for an address on this PC or the local network. */
+    public static boolean isLocalAddress(String url) {
+        String host;
+        try {
+            host = URI.create(url == null ? "" : url.trim()).getHost();
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+        if (host == null) {
+            return false;
+        }
+        host = host.toLowerCase(java.util.Locale.ROOT);
+        if (host.equals("localhost") || host.equals("[::1]") || host.equals("::1")
+                || host.matches("[a-z0-9-]+(\\.[a-z0-9-]+)*\\.local")) {
+            return true;
+        }
+        return host.matches("(127|10)(\\.\\d{1,3}){3}|192\\.168(\\.\\d{1,3}){2}|172\\.(1[6-9]|2\\d|3[01])(\\.\\d{1,3}){2}");
+    }
 
     /** True when the provider runs tools natively; false = tool calls are written as text (Copilot app). */
     public boolean nativeTools() {

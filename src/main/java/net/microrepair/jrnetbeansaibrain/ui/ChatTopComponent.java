@@ -31,8 +31,10 @@ import java.io.IOException;
 import java.net.URL;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
@@ -52,6 +54,10 @@ import javax.swing.text.html.HTMLEditorKit;
 import javax.swing.text.html.StyleSheet;
 import net.microrepair.jrnetbeansaibrain.Settings;
 import net.microrepair.jrnetbeansaibrain.core.Agent;
+import net.microrepair.jrnetbeansaibrain.core.ChangeJournal;
+import net.microrepair.jrnetbeansaibrain.core.ChatStore;
+import net.microrepair.jrnetbeansaibrain.core.Json;
+import net.microrepair.jrnetbeansaibrain.core.LaravelFacts;
 import net.microrepair.jrnetbeansaibrain.core.Gate;
 import net.microrepair.jrnetbeansaibrain.core.Markdown;
 import net.microrepair.jrnetbeansaibrain.core.Scaffold;
@@ -163,6 +169,16 @@ public final class ChatTopComponent extends TopComponent {
     private ProjectInfo info;
     private String pendingSelection = "";
     private String pendingSelectionFile = "";
+    /** The provider of the agent's current client (decides whether the privacy filter applies). */
+    private volatile Provider clientProvider;
+    private final JLabel privacyLabel = new JLabel();
+    /** Changes of each message, for "Undo these changes". */
+    private final Map<Integer, ChangeJournal.Turn> turns = new HashMap<>();
+    /** Saved-chat id of this conversation (null until the first question). */
+    private String chatId;
+    private int chatQuestions;
+    /** History of a reopened chat, given to the agent when it is created. */
+    private List<Map<String, Object>> pendingHistory;
 
     public ChatTopComponent() {
         setName("AI Brain");
@@ -178,9 +194,13 @@ public final class ChatTopComponent extends TopComponent {
         JButton newChat = new JButton("New chat");
         newChat.setToolTipText("Forget this conversation and start again");
         newChat.addActionListener(e -> newChat());
+        JButton chats = new JButton("Chats...");
+        chats.setToolTipText("Reopen or delete a saved chat of this project");
+        chats.addActionListener(e -> showChats());
         JButton settings = new JButton("Settings");
         settings.addActionListener(e -> OptionsDisplayer.getDefault().open("Advanced/JRAIBrain"));
         buttons.add(newChat);
+        buttons.add(chats);
         buttons.add(settings);
         row.add(buttons, BorderLayout.EAST);
         top.add(row, BorderLayout.NORTH);
@@ -228,6 +248,9 @@ public final class ChatTopComponent extends TopComponent {
             }
         });
         row3.add(providerBox, BorderLayout.CENTER);
+        privacyLabel.setFont(privacyLabel.getFont().deriveFont(privacyLabel.getFont().getSize2D() - 1f));
+        row3.add(privacyLabel, BorderLayout.EAST);
+        updatePrivacyLabel();
         JPanel rows = new JPanel(new BorderLayout(0, 2));
         rows.add(row2, BorderLayout.NORTH);
         rows.add(row3, BorderLayout.SOUTH);
@@ -400,7 +423,9 @@ public final class ChatTopComponent extends TopComponent {
         if (a != null && !busy) {
             try {
                 a.setClient(Settings.client());
-                addNotice("Now using " + Settings.describe(Settings.provider()) + "; the conversation continues.");
+                clientProvider = Settings.provider();
+                addNotice("Now using " + Settings.describe(Settings.provider()) + "; the conversation continues."
+                        + (Settings.privacyOn(clientProvider) ? " The privacy filter is on for it." : ""));
             } catch (IOException ex) {
                 addError(ex.getMessage() + " [AI providers](jrbrain:providers)");
             }
@@ -412,6 +437,17 @@ public final class ChatTopComponent extends TopComponent {
             headline.setText(info.headline() + (info.memoryFile.isEmpty() ? "" : " · " + info.memoryFile)
                     + " · " + Settings.describe(Settings.provider()));
         }
+        updatePrivacyLabel();
+    }
+
+    private void updatePrivacyLabel() {
+        boolean on = Settings.privacyOn(Settings.provider());
+        privacyLabel.setText(on ? "  Privacy filter on" : "  Privacy filter off");
+        privacyLabel.setToolTipText(on ? "<html>Personal data, PHI and secrets are replaced by placeholders before "
+                + "anything is sent,<br>data files (CSV, SQL dumps, logs, storage/...) are not read, and the "
+                + "placeholders are put back on this PC.</html>"
+                : "<html>Everything the AI reads is sent as it is (local provider or filter turned off).<br>"
+                + "Tools &gt; Options &gt; Advanced &gt; AI Brain &gt; Privacy filter.</html>");
     }
 
     private boolean pendingProvider;
@@ -437,6 +473,7 @@ public final class ChatTopComponent extends TopComponent {
         if (current == null) {
             refreshProjects();
         }
+        updatePrivacyLabel();
         input.requestFocusInWindow();
     }
 
@@ -537,9 +574,14 @@ public final class ChatTopComponent extends TopComponent {
         agent = null;
         info = null;
         entries.clear();
+        turns.clear();
+        chatId = null;
+        chatQuestions = 0;
+        pendingHistory = null;
         headline.setText("Looking at " + c.root + " ...");
         RP.post(() -> {
             ProjectInfo pi = ProjectInfo.detect(c.root, c.nbType);
+            addFacts(pi, c.root);
             SwingUtilities.invokeLater(() -> {
                 if (current == c) {
                     info = pi;
@@ -550,6 +592,19 @@ public final class ChatTopComponent extends TopComponent {
             });
         });
         dirty = true;
+    }
+
+    /** Laravel facts (tables from the migrations, .env names, routes when enabled) for the system prompt. */
+    private static void addFacts(ProjectInfo pi, Path root) {
+        if (pi == null || !pi.isLaravel() || !Settings.laravelFacts()) {
+            return;
+        }
+        try {
+            String routes = Settings.laravelRoutes() ? LaravelFacts.routes(root, 60) : "";
+            pi.facts = LaravelFacts.facts(root, true, true, routes, 8000);
+        } catch (RuntimeException ex) {
+            pi.facts = "";
+        }
     }
 
     // ---------------------------------------------------------------- chat
@@ -592,6 +647,10 @@ public final class ChatTopComponent extends TopComponent {
             msg.append("\n\nSelected code").append(pendingSelectionFile.isEmpty() ? "" : " from "
                     + relTo(root, pendingSelectionFile)).append(":\n```\n").append(pendingSelection).append("\n```");
         }
+        if (pendingUndoNote != null) {
+            msg.append("\n\n").append(pendingUndoNote);
+            pendingUndoNote = null;
+        }
         if (es != null && es.file() != null && Path.of(es.file()).toAbsolutePath().startsWith(root)) {
             msg.append("\n\n(Editor: ").append(relTo(root, es.file())).append(", cursor at line ").append(es.line())
                     .append(es.selection().isEmpty() ? "" : ", " + es.selection().length() + " characters selected")
@@ -599,8 +658,12 @@ public final class ChatTopComponent extends TopComponent {
         }
         pendingSelection = "";
         pendingSelectionFile = "";
-        entries.removeIf(e -> e.kind == Entry.Kind.ACTION);
+        entries.removeIf(e -> e.kind == Entry.Kind.ACTION && "execplan".equals(e.text.toString()));
         entries.add(new Entry(Entry.Kind.USER, q));
+        if (chatId == null) {
+            chatId = ChatStore.newId();
+        }
+        chatQuestions++;
         a.setMaxSteps(Settings.maxSteps());
         setBusy(true);
         status.setText("Asking " + who(a) + " (" + work.label + " mode) ...");
@@ -640,7 +703,7 @@ public final class ChatTopComponent extends TopComponent {
         if (busy || current == null) {
             return;
         }
-        entries.removeIf(e -> e.kind == Entry.Kind.ACTION);
+        entries.removeIf(e -> e.kind == Entry.Kind.ACTION && "execplan".equals(e.text.toString()));
         setWorkMode(WorkMode.AGENT);
         startTurn("Carry out the plan (Agent mode).", "The plan above is approved. Now do the work: carry it out step "
                 + "by step with the tools, keep the plan checklist up to date, then verify (tests or a quick command) "
@@ -660,6 +723,7 @@ public final class ChatTopComponent extends TopComponent {
         if (agent != null) {
             if (pendingProvider) {
                 agent.setClient(Settings.client());
+                clientProvider = Settings.provider();
                 pendingProvider = false;
             }
             return agent;
@@ -667,6 +731,7 @@ public final class ChatTopComponent extends TopComponent {
         pendingProvider = false;
         Workspace ws = new Workspace(current.root);
         ChatClient client = Settings.client();
+        clientProvider = Settings.provider();
         final Choice c = current;
         java.util.function.Supplier<ProjectInfo> pi = () -> {
             ProjectInfo i = info;
@@ -682,8 +747,19 @@ public final class ChatTopComponent extends TopComponent {
             return s;
         }, new NbIde(), g);
         String os = System.getProperty("os.name") + " " + System.getProperty("os.version");
+        tools.setJournal(new ChangeJournal(ws.root(), Settings::gitCheckpoint));
         agent = new Agent(client, tools, () -> Prompt.system(ws.root(), pi.get(), os, g.mode(), work),
                 Settings.maxSteps());
+        final Path root = ws.root();
+        final Agent made = agent;
+        agent.setPrivacy(() -> {
+            Provider p = clientProvider;
+            return Settings.privacyOn(p == null ? Settings.provider() : p, made.client());
+        }, () -> Settings.privateWords(root));
+        if (pendingHistory != null) {
+            agent.history().addAll(pendingHistory);
+            pendingHistory = null;
+        }
         return agent;
     }
 
@@ -813,6 +889,7 @@ public final class ChatTopComponent extends TopComponent {
         };
         try {
             Agent.Stats st = a.send(msg, l);
+            ui(() -> afterMessage(st, runFor));
             if (mode == WorkMode.PLAN) {
                 ui(() -> {
                     if (current == runFor) {
@@ -828,17 +905,20 @@ public final class ChatTopComponent extends TopComponent {
             ui(() -> {
                 addNotice("Stopped.");
                 status.setText("Stopped.");
+                afterMessage(null, runFor);
             });
         } catch (IOException ex) {
             ui(() -> {
                 addError(ex.getMessage() + (ex instanceof ChatClient.ApiException
                         && ((ChatClient.ApiException) ex).status / 100 == 4 ? " [AI providers](jrbrain:providers)" : ""));
                 status.setText("Error.");
+                afterMessage(null, runFor);
             });
         } catch (RuntimeException ex) {
             ui(() -> {
                 addError("Internal error: " + ex);
                 status.setText("Error.");
+                afterMessage(null, runFor);
             });
         } finally {
             ui(() -> {
@@ -847,6 +927,552 @@ public final class ChatTopComponent extends TopComponent {
                 }
             });
         }
+    }
+
+    /** After a message (or a stop): what the filter hid, the undo link, REMEMBER notes, and saving the chat. */
+    private void afterMessage(Agent.Stats st, Choice runFor) {
+        if (current != runFor) {
+            return;
+        }
+        Agent a = agent;
+        if (st == null && a != null) {
+            st = a.lastStats();
+        }
+        ChangeJournal.Turn t = st == null ? null : st.changes;
+        if (st != null && !st.privacy.isEmpty()) {
+            addNotice("Privacy filter: " + st.privacy + " replaced by placeholders before sending. The real values "
+                    + "stayed on this PC and were put back in the answer and in the changes.");
+        }
+        if (t != null) {
+            if (t.checkpoint.startsWith("!")) {
+                addNotice("Git checkpoint failed: " + t.checkpoint.substring(1));
+            } else if (!t.checkpoint.isEmpty()) {
+                addNotice("Git checkpoint before the changes: " + t.checkpoint + ".");
+            }
+            if (t.hasChanges()) {
+                turns.put(t.id, t);
+                Entry e = new Entry(Entry.Kind.ACTION, "undo:" + t.id);
+                List<String> ps = t.paths();
+                e.detail = ps.size() + " file" + (ps.size() == 1 ? "" : "s") + ": " + String.join(", ",
+                        ps.size() > 6 ? ps.subList(0, 6) : ps) + (ps.size() > 6 ? ", ..." : "")
+                        + (t.commands ? " (commands it ran are not undone)" : "");
+                entries.add(e);
+            }
+        }
+        for (int k = entries.size() - 1; k >= 0; k--) {
+            Entry e = entries.get(k);
+            if (e.kind == Entry.Kind.USER) {
+                break;
+            }
+            if (e.kind == Entry.Kind.ASSISTANT) {
+                for (String note : ChatStore.rememberLines(e.text.toString())) {
+                    Entry r = new Entry(Entry.Kind.ACTION, "remember");
+                    r.detail = note;
+                    entries.add(r);
+                }
+                break;
+            }
+        }
+        dirty = true;
+        saveChat();
+    }
+
+    // ---------------------------------------------------------------- saved chats
+
+    private void saveChat() {
+        Agent a = agent;
+        Choice c = current;
+        if (!Settings.saveChats() || a == null || c == null || c.root == null || chatId == null
+                || a.history().isEmpty()) {
+            return;
+        }
+        String title = "";
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (Entry e : entries) {
+            if (e.kind == Entry.Kind.ACTION) {
+                continue;
+            }
+            if (title.isEmpty() && e.kind == Entry.Kind.USER) {
+                title = ChatStore.title(e.text.toString());
+            }
+            String d = e.detail == null ? "" : e.detail;
+            list.add(Json.obj("kind", e.kind.name(), "text", e.text.toString(), "label", e.label,
+                    "ok", e.ok == null ? "" : e.ok.toString(), "detail", d.length() > 20000 ? d.substring(0, 20000)
+                    + "\n[... cut]" : d));
+        }
+        // serialize now (the agent may change its history during the next message)
+        String id = chatId;
+        String t = title;
+        String provider = Settings.describe(Settings.provider());
+        int qs = chatQuestions;
+        Object history = Json.parse(Json.write(a.history()));
+        RP.post(() -> {
+            try {
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> h = (List<Map<String, Object>>) history;
+                new ChatStore(Settings.dataDir(), c.root).save(id, t, provider, qs, list, h);
+            } catch (IOException | RuntimeException ex) {
+                ui(() -> status.setText("Could not save the chat: " + ex.getMessage()));
+            }
+        });
+    }
+
+    private void showChats() {
+        if (current == null || current.root == null) {
+            status.setText("Choose a project first.");
+            return;
+        }
+        ChatStore store = new ChatStore(Settings.dataDir(), current.root);
+        List<ChatStore.Info> all = store.list();
+        if (all.isEmpty()) {
+            DialogDisplayer.getDefault().notify(new NotifyDescriptor.Message("There are no saved chats for "
+                    + current.name + " yet. Chats are saved after each answer" + (Settings.saveChats() ? "."
+                    : " when \"Save chats\" is on in the settings.")));
+            return;
+        }
+        javax.swing.DefaultListModel<ChatStore.Info> model = new javax.swing.DefaultListModel<>();
+        all.forEach(model::addElement);
+        javax.swing.JList<ChatStore.Info> list = new javax.swing.JList<>(model);
+        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm");
+        list.setCellRenderer(new javax.swing.DefaultListCellRenderer() {
+            @Override
+            public java.awt.Component getListCellRendererComponent(javax.swing.JList<?> l, Object v, int i,
+                    boolean sel, boolean focus) {
+                ChatStore.Info in = (ChatStore.Info) v;
+                String text = "<html><b>" + Markdown.esc(in.title) + "</b><br><span style='font-size:90%'>"
+                        + fmt.format(new java.util.Date(in.updated)) + " · " + in.questions + " question"
+                        + (in.questions == 1 ? "" : "s") + (in.provider.isEmpty() ? "" : " · "
+                        + Markdown.esc(in.provider)) + "</span></html>";
+                return super.getListCellRendererComponent(l, text, i, sel, focus);
+            }
+        });
+        list.setSelectedIndex(0);
+        list.setVisibleRowCount(12);
+        JButton open = new JButton("Open");
+        JButton delete = new JButton("Delete");
+        JButton close = new JButton("Close");
+        org.openide.DialogDescriptor dd = new org.openide.DialogDescriptor(new JScrollPane(list),
+                "Saved chats - " + current.name, true, new Object[] {open, delete, close}, open,
+                org.openide.DialogDescriptor.DEFAULT_ALIGN, null, null);
+        dd.setClosingOptions(new Object[] {open, close});
+        delete.addActionListener(e -> {
+            ChatStore.Info in = list.getSelectedValue();
+            if (in != null) {
+                try {
+                    store.delete(in.file);
+                    model.removeElement(in);
+                } catch (IOException ex) {
+                    status.setText("Could not delete: " + ex.getMessage());
+                }
+            }
+        });
+        list.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    open.doClick();
+                }
+            }
+        });
+        Object r = DialogDisplayer.getDefault().notify(dd);
+        ChatStore.Info chosen = list.getSelectedValue();
+        if (r == open && chosen != null) {
+            openChat(store, chosen);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void openChat(ChatStore store, ChatStore.Info in) {
+        Map<String, Object> doc = store.load(in.file);
+        if (doc == null) {
+            addError("Could not read the saved chat " + in.file.getFileName() + ".");
+            return;
+        }
+        if (busy) {
+            stop();
+        }
+        agent = null;
+        entries.clear();
+        turns.clear();
+        Object es = doc.get("entries");
+        if (es instanceof List) {
+            for (Object o : (List<Object>) es) {
+                if (!(o instanceof Map)) {
+                    continue;
+                }
+                Map<String, Object> m = (Map<String, Object>) o;
+                Entry.Kind kind;
+                try {
+                    kind = Entry.Kind.valueOf(Json.str(m, "kind", "NOTICE"));
+                } catch (IllegalArgumentException ex) {
+                    kind = Entry.Kind.NOTICE;
+                }
+                Entry e = new Entry(kind, Json.str(m, "text", ""));
+                e.label = Json.str(m, "label", "");
+                String ok = Json.str(m, "ok", "");
+                e.ok = ok.isEmpty() ? (kind == Entry.Kind.TOOL ? Boolean.TRUE : null) : Boolean.valueOf(ok);
+                e.detail = Json.str(m, "detail", "");
+                entries.add(e);
+            }
+        }
+        List<Map<String, Object>> h = new ArrayList<>();
+        Object ho = doc.get("history");
+        if (ho instanceof List) {
+            for (Object o : (List<Object>) ho) {
+                if (o instanceof Map) {
+                    h.add((Map<String, Object>) o);
+                }
+            }
+        }
+        pendingHistory = h;
+        String name = in.file.getFileName().toString();
+        chatId = name.endsWith(".json") ? name.substring(0, name.length() - 5) : name;
+        chatQuestions = Math.max(in.questions, 0);
+        addNotice("Reopened the chat \"" + in.title + "\". Your next question continues it"
+                + (in.provider.isEmpty() ? "" : " (it was with " + in.provider + "; it now uses "
+                + Settings.describe(Settings.provider()) + ")") + ". Undo links of the old session are gone.");
+        status.setText("Saved chat reopened.");
+        dirty = true;
+    }
+
+    // ---------------------------------------------------------------- form from PDF/DOCX
+
+    /** Tools &gt; AI Brain &gt; Form from PDF/DOCX...: read the document, make the form JSON, then the Laravel pages. */
+    public void formFromDocument() {
+        if (busy) {
+            status.setText("The AI is still working; try again when it is done.");
+            return;
+        }
+        if (current == null || current.root == null) {
+            addError("Choose the Laravel project first (the Project list at the top).");
+            return;
+        }
+        final Choice c = current;
+        ProjectInfo pi = info != null ? info : ProjectInfo.detect(c.root, c.nbType);
+        if (!pi.isLaravel()) {
+            addError("Form from PDF/DOCX creates Laravel pages, and " + c.name + " is not a Laravel project. Choose a "
+                    + "Laravel project in the list at the top.");
+            return;
+        }
+        FormFromDocumentDialog.Spec spec = FormFromDocumentDialog.show(c.root, pi);
+        if (spec == null) {
+            return;
+        }
+        entries.removeIf(e -> e.kind == Entry.Kind.ACTION && "execplan".equals(e.text.toString()));
+        entries.add(new Entry(Entry.Kind.USER, "Form from " + spec.document.getFileName() + " -> resources/forms/"
+                + spec.id + ".json" + (spec.refine ? " (refined by the AI)" : "")));
+        setBusy(true);
+        dirty = true;
+        RP.post(() -> buildForm(spec, c, pi));
+    }
+
+    /** A step line in the chat; returns it so it can be finished. */
+    private Entry formStep(String label) {
+        Entry e = new Entry(Entry.Kind.TOOL, "");
+        e.label = label;
+        ui(() -> {
+            entries.add(e);
+            status.setText(label + " ...");
+            dirty = true;
+        });
+        return e;
+    }
+
+    private void endStep(Entry e, boolean ok, String detail) {
+        ui(() -> {
+            e.ok = ok;
+            e.detail = detail;
+            e.live = "";
+            dirty = true;
+        });
+    }
+
+    private void buildForm(FormFromDocumentDialog.Spec spec, Choice c, ProjectInfo pi) {
+        try {
+            String fname = spec.document.getFileName().toString();
+            Entry read = formStep("Read " + fname);
+            net.microrepair.jrnetbeansaibrain.core.forms.DocModel doc;
+            try {
+                doc = fname.toLowerCase(Locale.ROOT).endsWith(".pdf")
+                        ? net.microrepair.jrnetbeansaibrain.core.forms.PdfExtractor.read(spec.document)
+                        : net.microrepair.jrnetbeansaibrain.core.forms.DocxExtractor.read(spec.document);
+            } catch (IOException | RuntimeException ex) {
+                endStep(read, false, "Could not read the document: " + ex.getMessage());
+                ui(() -> addError("Could not read " + fname + ": " + ex.getMessage()));
+                return;
+            }
+            final net.microrepair.jrnetbeansaibrain.core.forms.DocModel d = doc;
+            endStep(read, true, doc.outline(200_000) + "\n(" + doc.fields().size() + " fill-in places found)");
+            for (String w : doc.warnings) {
+                ui(() -> addNotice(w));
+            }
+
+            Entry draftStep = formStep("Draft the form by rules");
+            boolean document = "document".equals(spec.layout);
+            Map<String, Object> form = net.microrepair.jrnetbeansaibrain.core.forms.FormSchema.draft(doc, spec.id,
+                    spec.title, document);
+            if (document) {
+                net.microrepair.jrnetbeansaibrain.core.forms.DocumentLayout.attach(form, doc);
+            }
+            endStep(draftStep, true, net.microrepair.jrnetbeansaibrain.core.forms.FormSchema.pretty(form) + "\n("
+                    + net.microrepair.jrnetbeansaibrain.core.forms.FormSchema.stats(form) + ")");
+
+            if (spec.refine) {
+                Provider p = Settings.provider();
+                Entry ai = formStep("The AI designs the form (" + Settings.describe(p) + ")");
+                try {
+                    ChatClient client = Settings.client();
+                    formClient = client;
+                    net.microrepair.jrnetbeansaibrain.core.PrivacyGuard.Vault vault = Settings.privacyOn(p, client)
+                            ? new net.microrepair.jrnetbeansaibrain.core.PrivacyGuard.Vault() : null;
+                    net.microrepair.jrnetbeansaibrain.core.forms.FormRefiner.Result r =
+                            net.microrepair.jrnetbeansaibrain.core.forms.FormRefiner.refine(client, d, form, vault,
+                                    Settings.privateWords(c.root), msg -> ui(() -> {
+                                        ai.live = msg;
+                                        status.setText(msg);
+                                        dirty = true;
+                                    }));
+                    form = r.form;
+                    endStep(ai, r.refined, r.refined ? net.microrepair.jrnetbeansaibrain.core.forms.FormSchema.pretty(form)
+                            : String.join("\n", r.warnings));
+                    if (!r.privacy.isEmpty()) {
+                        ui(() -> addNotice("Privacy filter: " + r.privacy + " replaced by placeholders before sending."));
+                    }
+                    List<String> ws = r.warnings.size() > 8 ? r.warnings.subList(0, 8) : r.warnings;
+                    for (String w : ws) {
+                        ui(() -> addNotice(w));
+                    }
+                } catch (ChatClient.CancelledException ex) {
+                    endStep(ai, false, "Stopped; the form made by rules is kept.");
+                } catch (IOException | RuntimeException ex) {
+                    endStep(ai, false, ex.getMessage());
+                    ui(() -> addNotice("The AI could not refine the form (" + ex.getMessage() + "); the form made by "
+                            + "rules is used. You can edit the JSON, or ask in the chat to improve it."));
+                } finally {
+                    formClient = null;
+                }
+            }
+
+            Entry write = formStep("Write resources/forms/" + spec.id + ".json");
+            ChangeJournal j = new ChangeJournal(c.root, Settings::gitCheckpoint);
+            j.numberFrom(100_000 + (++formTurns) * 10);
+            j.begin();
+            String rel;
+            List<String> assets = new ArrayList<>();
+            try {
+                // page images or the HTML copy first: they set the image names in the JSON
+                assets.addAll(net.microrepair.jrnetbeansaibrain.core.forms.DocumentLayout.writeAssets(c.root, form, d,
+                        spec.document, j, new NbIde()));
+                rel = net.microrepair.jrnetbeansaibrain.core.forms.LaravelFormKit.writeForm(c.root, form, j, new NbIde());
+            } catch (IOException | RuntimeException ex) {
+                j.end();
+                endStep(write, false, ex.getMessage());
+                ui(() -> addError("Could not write the form: " + ex.getMessage()));
+                return;
+            }
+            ChangeJournal.Turn t = j.end();
+            final Map<String, Object> done = form;
+            endStep(write, true, rel + (assets.isEmpty() ? "" : "\n" + String.join("\n", assets)));
+            ui(() -> {
+                if (current != c) {
+                    return;
+                }
+                addTurn(t);
+                addNotice("The form: " + net.microrepair.jrnetbeansaibrain.core.forms.FormSchema.stats(done)
+                        + ". It is open in the editor: check the labels, types, required fields and conditions (show_if),"
+                        + " and change anything; the pages read it each time."
+                        + (net.microrepair.jrnetbeansaibrain.core.forms.DocumentLayout.isDocument(done)
+                        ? " It keeps the look of the document: " + ("pdf".equals(d.format)
+                        ? "the pages are images in public/form-pages/" + spec.id + "/ and each field's \"slot\" names its place "
+                        + "in \"document\".\"places\" (x, y, w, h in points, from the top left of the page)."
+                        : "the Word copy is resources/forms/" + spec.id + ".html; each field's \"slot\" is a "
+                        + "<span class=\"df-slot\"> in it.") : ""));
+                boolean installed = net.microrepair.jrnetbeansaibrain.core.forms.LaravelFormKit.installed(c.root);
+                if (spec.installKit) {
+                    String th = spec.theme.isEmpty()
+                            ? net.microrepair.jrnetbeansaibrain.core.forms.LaravelFormKit.detectTheme(pi) : spec.theme;
+                    Entry k = new Entry(Entry.Kind.ACTION, "formkit:" + th + ":" + spec.id);
+                    k.detail = "controller, Blade views, JavaScript, migration and routes (" + th + " look)";
+                    entries.add(k);
+                } else if (installed) {
+                    Entry o = new Entry(Entry.Kind.ACTION, "formopen:" + spec.id);
+                    o.detail = "/forms/" + spec.id + " (start the app with php artisan serve if it is not running)";
+                    entries.add(o);
+                }
+                dirty = true;
+            });
+            new NbIde().open(c.root.resolve(rel), 1);
+        } finally {
+            ui(() -> {
+                setBusy(false);
+                status.setText("Form ready.");
+            });
+        }
+    }
+
+    /** Remember a turn for "Undo these changes" (also used by the form steps). */
+    private void addTurn(ChangeJournal.Turn t) {
+        if (t == null) {
+            return;
+        }
+        if (t.checkpoint.startsWith("!")) {
+            addNotice("Git checkpoint failed: " + t.checkpoint.substring(1));
+        } else if (!t.checkpoint.isEmpty()) {
+            addNotice("Git checkpoint before the changes: " + t.checkpoint + ".");
+        }
+        if (t.hasChanges()) {
+            turns.put(t.id, t);
+            Entry e = new Entry(Entry.Kind.ACTION, "undo:" + t.id);
+            List<String> ps = t.paths();
+            e.detail = ps.size() + " file" + (ps.size() == 1 ? "" : "s") + ": " + String.join(", ",
+                    ps.size() > 6 ? ps.subList(0, 6) : ps) + (ps.size() > 6 ? ", ..." : "");
+            entries.add(e);
+        }
+    }
+
+    private void installFormKit(String arg) {
+        if (busy || current == null || current.root == null) {
+            return;
+        }
+        int colon = arg.indexOf(':');
+        String theme = colon < 0 ? "" : arg.substring(0, colon);
+        String id = colon < 0 ? arg : arg.substring(colon + 1);
+        final Choice c = current;
+        entries.removeIf(e -> e.kind == Entry.Kind.ACTION && e.text.toString().startsWith("formkit:"));
+        setBusy(true);
+        Entry step = formStep("Create the form pages in Laravel");
+        RP.post(() -> {
+            try {
+                ProjectInfo pi = ProjectInfo.detect(c.root, c.nbType);
+                ChangeJournal j = new ChangeJournal(c.root, Settings::gitCheckpoint);
+                j.numberFrom(100_000 + (++formTurns) * 10);
+                j.begin();
+                net.microrepair.jrnetbeansaibrain.core.forms.LaravelFormKit.Report r;
+                try {
+                    boolean update = net.microrepair.jrnetbeansaibrain.core.forms.LaravelFormKit.installedVersion(c.root)
+                            < net.microrepair.jrnetbeansaibrain.core.forms.LaravelFormKit.KIT;
+                    r = net.microrepair.jrnetbeansaibrain.core.forms.LaravelFormKit.install(c.root, pi, theme, update, j,
+                            new NbIde());
+                } catch (IOException ex) {
+                    ChangeJournal.Turn partial = j.end();
+                    endStep(step, false, ex.getMessage());
+                    ui(() -> {
+                        addTurn(partial);
+                        addError("Creating the form pages failed: " + ex.getMessage());
+                    });
+                    return;
+                }
+                ChangeJournal.Turn t = j.end();
+                endStep(step, true, "Written:\n" + String.join("\n", r.written)
+                        + (r.kept.isEmpty() ? "" : "\n\nKept (yours or already there):\n" + String.join("\n", r.kept)));
+                ui(() -> {
+                    addTurn(t);
+                    for (String n : r.notes) {
+                        addNotice(n);
+                    }
+                    entries.add(new Entry(Entry.Kind.ACTION, "formmigrate"));
+                    Entry o = new Entry(Entry.Kind.ACTION, "formopen:" + id);
+                    o.detail = "/forms/" + id + " (start the app with php artisan serve if it is not running)";
+                    entries.add(o);
+                    dirty = true;
+                });
+            } finally {
+                ui(() -> setBusy(false));
+            }
+        });
+    }
+
+    private void runMigrate() {
+        if (busy || current == null || current.root == null) {
+            return;
+        }
+        final Choice c = current;
+        NotifyDescriptor.Confirmation q = new NotifyDescriptor.Confirmation("Run php artisan migrate --no-interaction in "
+                + c.root + "?\n\nIt creates the form_submissions table (and runs any other new migrations of the "
+                + "project).", "Run php artisan migrate", NotifyDescriptor.OK_CANCEL_OPTION);
+        if (DialogDisplayer.getDefault().notify(q) != NotifyDescriptor.OK_OPTION) {
+            return;
+        }
+        entries.removeIf(e -> e.kind == Entry.Kind.ACTION && "formmigrate".equals(e.text.toString()));
+        setBusy(true);
+        Entry step = formStep("Run php artisan migrate --no-interaction");
+        RP.post(() -> {
+            try {
+                net.microrepair.jrnetbeansaibrain.core.CommandRunner.Result r = new net.microrepair.jrnetbeansaibrain
+                        .core.CommandRunner().run("php artisan migrate --no-interaction", c.root, 300,
+                                line -> ui(() -> {
+                                    step.live = line;
+                                    dirty = true;
+                                }));
+                endStep(step, r.exit == 0, r.output.toString().trim());
+                if (r.exit != 0) {
+                    ui(() -> addError("php artisan migrate failed (exit " + r.exit + "); see the details of the step."));
+                }
+            } catch (IOException ex) {
+                endStep(step, false, ex.getMessage());
+            } finally {
+                ui(() -> setBusy(false));
+            }
+        });
+    }
+
+    private void openForm(String id) {
+        if (current == null || current.root == null) {
+            return;
+        }
+        String base = "http://127.0.0.1:8000";
+        try {
+            Path env = current.root.resolve(".env");
+            if (java.nio.file.Files.isRegularFile(env)) {
+                for (String line : java.nio.file.Files.readAllLines(env)) {
+                    String l = line.trim();
+                    if (l.startsWith("APP_URL=")) {
+                        String v = l.substring(8).trim().replaceAll("^[\"']|[\"']$", "");
+                        if (v.startsWith("http")) {
+                            base = v.replaceAll("/+$", "");
+                        }
+                    }
+                }
+            }
+            HtmlBrowser.URLDisplayer.getDefault().showURL(new URL(base + "/forms/" + id));
+            status.setText("Opened " + base + "/forms/" + id + " (the app must be running).");
+        } catch (IOException | RuntimeException ex) {
+            status.setText("Could not open the browser: " + ex.getMessage());
+        }
+    }
+
+    // ---------------------------------------------------------------- quick actions (editor right-click)
+
+    /**
+     * Ask about the selection (or the whole file) from the editor's right-click menu: the request is sent at
+     * once in {@code mode}, with the selected code attached.
+     */
+    public void quick(String request, WorkMode mode) {
+        if (busy) {
+            status.setText("The AI is still working on the last message; try again when it is done.");
+            return;
+        }
+        EditorBridge.State s = EditorBridge.state();
+        if (s != null && current != null && current.root != null && s.absFile() != null
+                && !s.absFile().toPath().toAbsolutePath().startsWith(current.root)) {
+            Path er = editorProjectRoot();
+            if (er != null) {
+                for (int k = 0; k < projectModel.getSize(); k++) {
+                    Choice c = projectModel.getElementAt(k);
+                    if (er.equals(c.root)) {
+                        projectBox.setSelectedItem(c);
+                        break;
+                    }
+                }
+            }
+        }
+        if (s != null && !s.selection().isEmpty()) {
+            pendingSelection = s.selection();
+            pendingSelectionFile = s.file() == null ? "" : s.file();
+        }
+        setWorkMode(mode);
+        input.setText(request);
+        send();
     }
 
     private static String k(int n) {
@@ -861,6 +1487,10 @@ public final class ChatTopComponent extends TopComponent {
         Scaffold sc = scaffold;
         if (sc != null) {
             sc.stop();
+        }
+        ChatClient fc = formClient;
+        if (fc != null) {
+            fc.cancel();
         }
         setBusy(false);
     }
@@ -886,8 +1516,12 @@ public final class ChatTopComponent extends TopComponent {
         final Scaffold.Spec spec = r.spec;
         final Path folder = spec.folder();
         entries.clear();
+        turns.clear();
         agent = null;
         current = null;
+        chatId = null;
+        chatQuestions = 0;
+        pendingHistory = null;
         headline.setText("Creating " + folder + " ...");
         entries.add(new Entry(Entry.Kind.USER, "New project \"" + spec.name + "\" (" + spec.template.label + "):\n"
                 + spec.description));
@@ -1026,7 +1660,12 @@ public final class ChatTopComponent extends TopComponent {
                     + "<p class='dim'><b>AI</b>: Ollama Cloud, local Ollama, the jrbtbrain bridge, Claude, OpenAI, "
                     + "Gemini, any OpenAI-compatible server, or the Copilot app; switch at any time (Tools &gt; AI "
                     + "Brain &gt; AI Providers). <b>New project...</b> creates a whole application from your "
-                    + "description.</p><p class='dim'>Enter sends · Shift+Enter new line · Ctrl+Alt+Shift+B opens "
+                    + "description.</p><p class='dim'><b>Undo these changes</b> after a message puts the files "
+                    + "back (a git checkpoint is saved first); <b>Chats...</b> reopens a saved chat; right-click in "
+                    + "the editor &gt; <b>AI Brain</b> for Fix with AI, Explain, Add Comments, Write Tests and "
+                    + "Optimize. The <b>privacy filter</b> keeps personal data, PHI and secrets out of what goes to "
+                    + "cloud providers. Tools &gt; AI Brain &gt; <b>Form from PDF/DOCX</b> turns a paper form into a "
+                    + "dynamic Laravel form.</p><p class='dim'>Enter sends · Shift+Enter new line · Ctrl+Alt+Shift+B opens "
                     + "this window · click a file name to open it.</p></div>");
         }
         for (int k = 0; k < entries.size(); k++) {
@@ -1096,10 +1735,38 @@ public final class ChatTopComponent extends TopComponent {
                 case ERROR:
                     h.append("<div class='error'>").append(Markdown.toHtml(e.text.toString(), blocks)).append("</div>");
                     break;
-                case ACTION:
-                    h.append("<div class='action'><a href='jrbrain:execplan'>&#9654; Carry out this plan in Agent mode</a>"
-                            + " <span class='dim'>&nbsp;or write what to change in the plan</span></div>");
+                case ACTION: {
+                    String act = e.text.toString();
+                    if (act.equals("execplan")) {
+                        h.append("<div class='action'><a href='jrbrain:execplan'>&#9654; Carry out this plan in Agent "
+                                + "mode</a> <span class='dim'>&nbsp;or write what to change in the plan</span></div>");
+                    } else if (act.startsWith("undo:")) {
+                        h.append("<div class='action'><a href='jrbrain:").append(Markdown.esc(act))
+                                .append("'>&#8630; Undo these changes</a> <span class='dim'>&nbsp;")
+                                .append(Markdown.esc(e.detail)).append("</span></div>");
+                    } else if (act.startsWith("undone")) {
+                        h.append("<div class='notice'>&#8630; ").append(Markdown.esc(e.detail)).append("</div>");
+                    } else if (act.startsWith("formkit:")) {
+                        h.append("<div class='action'><a href='jrbrain:").append(Markdown.esc(act))
+                                .append("'>&#9654; Create the form pages in Laravel</a> <span class='dim'>&nbsp;")
+                                .append(Markdown.esc(e.detail)).append("</span></div>");
+                    } else if (act.equals("formmigrate")) {
+                        h.append("<div class='action'><a href='jrbrain:formmigrate'>&#9654; Run php artisan migrate</a>"
+                                + " <span class='dim'>&nbsp;creates the form_submissions table</span></div>");
+                    } else if (act.startsWith("formopen:")) {
+                        h.append("<div class='action'><a href='jrbrain:").append(Markdown.esc(act))
+                                .append("'>&#8599; Open the form in the browser</a> <span class='dim'>&nbsp;")
+                                .append(Markdown.esc(e.detail)).append("</span></div>");
+                    } else if (act.equals("remember")) {
+                        h.append("<div class='action'><a href='jrbrain:remember:").append(k)
+                                .append("'>+ Add to the project notes</a> <span class='dim'>&nbsp;")
+                                .append(Markdown.esc(e.detail)).append("</span></div>");
+                    } else if (act.equals("remembered")) {
+                        h.append("<div class='notice'>&#10003; Added to the project notes: ")
+                                .append(Markdown.esc(e.detail)).append("</div>");
+                    }
                     break;
+                }
                 default:
                     break;
             }
@@ -1170,6 +1837,16 @@ public final class ChatTopComponent extends TopComponent {
             }
         } else if (desc.equals("jrbrain:execplan")) {
             executePlan();
+        } else if (desc.startsWith("jrbrain:undo:")) {
+            undoTurn(desc.substring("jrbrain:undo:".length()));
+        } else if (desc.startsWith("jrbrain:formkit:")) {
+            installFormKit(desc.substring("jrbrain:formkit:".length()));
+        } else if (desc.equals("jrbrain:formmigrate")) {
+            runMigrate();
+        } else if (desc.startsWith("jrbrain:formopen:")) {
+            openForm(desc.substring("jrbrain:formopen:".length()));
+        } else if (desc.startsWith("jrbrain:remember:")) {
+            remember(desc.substring("jrbrain:remember:".length()));
         } else if (desc.equals("jrbrain:providers")) {
             ProvidersPanel.showDialog();
             providersChanged();
@@ -1189,6 +1866,94 @@ public final class ChatTopComponent extends TopComponent {
             }
         } else if (url != null && (desc.startsWith("http://") || desc.startsWith("https://"))) {
             HtmlBrowser.URLDisplayer.getDefault().showURL(url);
+        }
+    }
+
+    private void undoTurn(String idText) {
+        if (busy) {
+            status.setText("Wait until the AI is done, then undo.");
+            return;
+        }
+        int id;
+        try {
+            id = Integer.parseInt(idText);
+        } catch (NumberFormatException ex) {
+            return;
+        }
+        ChangeJournal.Turn t = turns.get(id);
+        if (t == null || t.undone) {
+            status.setText("These changes were already undone.");
+            return;
+        }
+        List<String> ps = t.paths();
+        String msg = "Put back these " + ps.size() + " file" + (ps.size() == 1 ? "" : "s") + " as they were before the "
+                + "message?\n\n" + String.join("\n", ps.size() > 25 ? ps.subList(0, 25) : ps)
+                + (ps.size() > 25 ? "\n..." : "") + "\n\nFiles created by the AI are deleted. Files that changed "
+                + "since are left alone." + (t.commands ? "\nCommands the AI ran (migrations, installs...) are NOT "
+                + "undone." : "");
+        NotifyDescriptor.Confirmation c = new NotifyDescriptor.Confirmation(msg, "Undo these changes",
+                NotifyDescriptor.OK_CANCEL_OPTION);
+        if (DialogDisplayer.getDefault().notify(c) != NotifyDescriptor.OK_OPTION) {
+            return;
+        }
+        status.setText("Undoing ...");
+        RP.post(() -> {
+            ChangeJournal.UndoResult r = ChangeJournal.undo(t, new NbIde());
+            ui(() -> {
+                for (Entry e : entries) {
+                    if (e.kind == Entry.Kind.ACTION && e.text.toString().equals("undo:" + id)) {
+                        e.text.setLength(0);
+                        e.text.append("undone");
+                        e.detail = "Undone. " + r.summary();
+                    }
+                }
+                status.setText("Undone.");
+                dirty = true;
+                Agent a = agent;
+                if (a != null && a.history().size() > 0) {
+                    addNotice("The AI will be told about the undo with your next question.");
+                    pendingUndoNote = "(Note: the developer undid your changes to " + String.join(", ", ps)
+                            + ". Read the files again before changing them.)";
+                }
+            });
+        });
+    }
+
+    private String pendingUndoNote;
+    private volatile ChatClient formClient;
+    private int formTurns;
+
+    private void remember(String idx) {
+        Entry e;
+        try {
+            e = entries.get(Integer.parseInt(idx));
+        } catch (RuntimeException ex) {
+            return;
+        }
+        if (e.kind != Entry.Kind.ACTION || !"remember".equals(e.text.toString()) || current == null
+                || current.root == null) {
+            return;
+        }
+        try {
+            String file = ChatStore.addNote(current.root, info == null ? "" : info.memoryFile, e.detail);
+            e.text.setLength(0);
+            e.text.append("remembered");
+            e.detail = e.detail + " (" + file + ")";
+            Choice c = current;
+            RP.post(() -> {
+                ProjectInfo pi = ProjectInfo.detect(c.root, c.nbType);
+                ProjectInfo old = info;
+                pi.facts = old == null ? "" : old.facts;
+                ui(() -> {
+                    if (current == c) {
+                        info = pi;
+                    }
+                });
+            });
+            new NbIde().refresh(current.root);
+            dirty = true;
+        } catch (IOException ex) {
+            addError("Could not write the project notes: " + ex.getMessage());
         }
     }
 

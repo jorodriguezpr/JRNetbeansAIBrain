@@ -105,7 +105,11 @@ public final class Prompt {
                 + "- Be direct and short. Answer in the language the developer writes in.\n"
                 + "- Name files with their path and line, like routes/web.php:12.\n"
                 + "- Say clearly what you did not check or are not sure about.\n"
-                + "- Never print secrets (.env values, keys, passwords). The tools hide them.\n\n");
+                + "- Never print secrets (.env values, keys, passwords). The tools hide them.\n"
+                + "- When you learn something about this project that should be kept for future chats (a "
+                + "convention, a command to use, a decision the developer made), end your answer with a line "
+                + "'REMEMBER: <the note>'. The developer can add it to the project notes with one click. Only "
+                + "lasting facts, at most two per answer, never secrets.\n\n");
 
         if (pi.isLaravel()) {
             b.append("# Laravel rules\n"
@@ -135,6 +139,9 @@ public final class Prompt {
         }
 
         b.append("# Project\n").append(pi.describe(root));
+        if (pi.facts != null && !pi.facts.isBlank()) {
+            b.append("\n# Laravel facts (read when the chat started)\n").append(pi.facts.strip()).append('\n');
+        }
         if (!pi.memory.isEmpty()) {
             b.append("\n# Project notes from ").append(pi.memoryFile)
                     .append(" (written by the developer; follow them)\n").append(pi.memory).append('\n');

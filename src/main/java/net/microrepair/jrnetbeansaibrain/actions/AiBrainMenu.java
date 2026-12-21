@@ -84,6 +84,16 @@ public final class AiBrainMenu {
         }
     }
 
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.FormFromDocument")
+    @ActionRegistration(displayName = "Form from PDF/DOCX...")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 305)
+    public static final class FormFromDocument implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().formFromDocument();
+        }
+    }
+
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.Providers")
     @ActionRegistration(displayName = "AI Providers...")
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 400, separatorBefore = 350)

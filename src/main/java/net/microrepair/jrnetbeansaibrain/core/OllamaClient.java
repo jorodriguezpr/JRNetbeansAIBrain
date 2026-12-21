@@ -99,6 +99,51 @@ public final class OllamaClient extends ChatClient {
         return out;
     }
 
+    private volatile Boolean cloud;
+
+    /**
+     * By name, and by what the server says: a copy of a cloud model under another name still has a remote_host.
+     * When the server cannot say, the answer is true (the privacy filter then stays on).
+     */
+    @Override
+    public boolean sendsToCloud() {
+        if (super.sendsToCloud()) {
+            return true;
+        }
+        Boolean known = cloud;
+        if (known != null) {
+            return known;
+        }
+        try {
+            Object list = getJson(auth(request(base + "/api/tags"))).get("models");
+            boolean remote = false;
+            if (list instanceof List) {
+                for (Object o : (List<?>) list) {
+                    if (o instanceof Map && sameModel(String.valueOf(((Map<?, ?>) o).get("name")), model)) {
+                        remote = isRemote((Map<?, ?>) o);
+                    }
+                }
+            }
+            cloud = remote;
+            return remote;
+        } catch (IOException ex) {
+            return true;
+        }
+    }
+
+    static boolean isRemote(Map<?, ?> tag) {
+        Object h = tag.get("remote_host");
+        Object m = tag.get("remote_model");
+        return h != null && !h.toString().isBlank() || m != null && !m.toString().isBlank();
+    }
+
+    /** "llama3" and "llama3:latest" are the same model. */
+    static boolean sameModel(String a, String b) {
+        String x = a.contains(":") ? a : a + ":latest";
+        String y = b.contains(":") ? b : b + ":latest";
+        return x.equalsIgnoreCase(y);
+    }
+
     /** The common format minus the fields older Ollama versions do not know. */
     static List<Map<String, Object>> toOllama(List<Map<String, Object>> messages) {
         List<Map<String, Object>> out = new ArrayList<>(messages.size());

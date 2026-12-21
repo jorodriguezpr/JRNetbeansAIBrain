@@ -25,6 +25,9 @@ import java.awt.Insets;
 import java.util.prefs.Preferences;
 import javax.swing.BorderFactory;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -42,6 +45,19 @@ final class BrainOptionsPanel extends JPanel {
     private final JSpinner maxSteps = new JSpinner(new SpinnerNumberModel(40, 3, 200, 1));
     private final JSpinner temperature = new JSpinner(new SpinnerNumberModel(0.3, 0.0, 1.5, 0.1));
     private final JSpinner maxTokens = new JSpinner(new SpinnerNumberModel(16000, 1024, 128000, 1024));
+    private static final String[] PRIVACY_LABELS = {
+        "On for cloud providers (not for local Ollama or a local server)", "On for every provider", "Off"};
+    private static final String[] PRIVACY_VALUES = {Settings.PRIVACY_CLOUD, Settings.PRIVACY_ALWAYS, Settings.PRIVACY_OFF};
+    private final JComboBox<String> privacy = new JComboBox<>(PRIVACY_LABELS);
+    private final JTextArea privateWords = new JTextArea(3, 40);
+    private final JCheckBox gitCheckpoint = new JCheckBox("Save a git checkpoint (git stash entry, files untouched) before "
+            + "the AI's first change of each message");
+    private final JCheckBox saveChats = new JCheckBox("Save chats per project in the NetBeans user folder (reopen with "
+            + "Chats...)");
+    private final JCheckBox laravelFacts = new JCheckBox("Laravel: give the AI the table columns from the migrations and "
+            + "the .env setting names (never values)");
+    private final JCheckBox laravelRoutes = new JCheckBox("Laravel: also php artisan route:list (starts the application;"
+            + " off by default)");
 
     BrainOptionsPanel() {
         super(new BorderLayout(0, 10));
@@ -54,7 +70,36 @@ final class BrainOptionsPanel extends JPanel {
         y = row(general, y, "Max tool steps per message:", maxSteps);
         y = row(general, y, "Temperature (lower = more exact):", temperature);
         row(general, y, "Max answer tokens (Claude):", maxTokens);
-        add(general, BorderLayout.SOUTH);
+
+        JPanel priv = new JPanel(new GridBagLayout());
+        priv.setBorder(BorderFactory.createTitledBorder("Privacy filter (only code goes out)"));
+        int py = 0;
+        privacy.setToolTipText("<html>Before anything is sent: e-mails, phones, SSNs, card numbers, Medicare ids, public "
+                + "IPs, keys, passwords and the values of<br>patient/personal fields become placeholders such as "
+                + "__EMAIL_1__, and data files (CSV, SQL dumps, logs, X12/HL7,<br>storage/, backups/...) cannot be "
+                + "read. The placeholders are put back on this PC, so your files keep the real values.</html>");
+        py = row(priv, py, "Privacy filter:", privacy);
+        privateWords.setLineWrap(true);
+        privateWords.setToolTipText("Names of patients, clients or companies that are always private (one per line). "
+                + "Per project also in .jrbrain/private-words.txt");
+        py = row(priv, py, "Private words (one per line):", new JScrollPane(privateWords));
+        full(priv, py, new JLabel("<html><i>Pattern based: it lowers the risk, it is not a guarantee. A name in free "
+                + "text is only caught when it is in the private words.</i></html>"));
+
+        JPanel work = new JPanel(new GridBagLayout());
+        work.setBorder(BorderFactory.createTitledBorder("Changes, chats and project facts"));
+        int wy = 0;
+        wy = full(work, wy, gitCheckpoint);
+        wy = full(work, wy, saveChats);
+        wy = full(work, wy, laravelFacts);
+        full(work, wy, laravelRoutes);
+
+        JPanel south = new JPanel();
+        south.setLayout(new javax.swing.BoxLayout(south, javax.swing.BoxLayout.Y_AXIS));
+        south.add(general);
+        south.add(priv);
+        south.add(work);
+        add(south, BorderLayout.SOUTH);
     }
 
     private static int row(JPanel p, int y, String label, JComponent c) {
@@ -92,6 +137,17 @@ final class BrainOptionsPanel extends JPanel {
         maxSteps.setValue(Settings.maxSteps());
         temperature.setValue(Settings.temperature());
         maxTokens.setValue(Settings.maxOutputTokens());
+        String pf = Settings.privacyFilter();
+        for (int k = 0; k < PRIVACY_VALUES.length; k++) {
+            if (PRIVACY_VALUES[k].equals(pf)) {
+                privacy.setSelectedIndex(k);
+            }
+        }
+        privateWords.setText(Settings.privateWordsText());
+        gitCheckpoint.setSelected(Settings.gitCheckpoint());
+        saveChats.setSelected(Settings.saveChats());
+        laravelFacts.setSelected(Settings.laravelFacts());
+        laravelRoutes.setSelected(Settings.laravelRoutes());
     }
 
     void store() {
@@ -102,5 +158,11 @@ final class BrainOptionsPanel extends JPanel {
         p.putInt("maxSteps", (Integer) maxSteps.getValue());
         p.putDouble("temperature", ((Number) temperature.getValue()).doubleValue());
         p.putInt("maxOutputTokens", (Integer) maxTokens.getValue());
+        p.put("privacyFilter", PRIVACY_VALUES[Math.max(0, privacy.getSelectedIndex())]);
+        p.put("privateWords", privateWords.getText().strip());
+        p.putBoolean("gitCheckpoint", gitCheckpoint.isSelected());
+        p.putBoolean("saveChats", saveChats.isSelected());
+        p.putBoolean("laravelFacts", laravelFacts.isSelected());
+        p.putBoolean("laravelRoutes", laravelRoutes.isSelected());
     }
 }

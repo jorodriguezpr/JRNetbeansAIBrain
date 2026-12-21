@@ -40,6 +40,65 @@ License: Apache 2.0
   Symfony, WordPress, plain PHP, Node, Maven/Gradle, Python; Vite, Tailwind, Bootstrap, Alpine, Vue, React.
 - **Project notes**: a `JRBRAIN.md` (or `AGENTS.md`) in the project folder with your own rules.
 - **Insert at cursor** / **Copy** on code blocks, and "Ask AI Brain about the Selection" in the editor.
+- **Editor right-click > AI Brain**: Fix with AI... (the error from the clipboard or pasted), Explain,
+  Add Comments, Write Tests, Optimize - on the selection or the whole file.
+- **Undo these changes** after a message: every file back as it was, created files removed. Before the
+  first change of a message a **git checkpoint** is saved as a stash entry (your files are not touched).
+- **Saved chats** per project (Chats... in the chat window), kept in the NetBeans user folder.
+- **Laravel facts**: table columns from the migrations and `.env` names (never values) go with the prompt.
+- **REMEMBER notes**: the AI proposes a note, one click adds it to `JRBRAIN.md`.
+
+### Privacy filter: only code goes out
+
+On by default for every provider except a local one (local Ollama, an OpenAI-compatible server on this
+PC or the LAN); it can also be on for all providers, or off (Tools > Options > Advanced > AI Brain). The
+chat shows "Privacy filter on/off" next to the AI list.
+
+- Before anything is sent (your messages, what the tools read, command output, the project notes), private
+  values become placeholders such as `__EMAIL_1__`: e-mail addresses, phone numbers, SSNs, card numbers,
+  Medicare ids, public IP addresses, API keys, tokens and passwords, the values of personal and health
+  fields (`date_of_birth`, `mrn`, `patient_id`, `subscriber_id`, `npi`, `diagnosis`, names, `address`,
+  `city`, FHIR `given`/`family`...), and your own private words (Options, and per project
+  `.jrbrain/private-words.txt`, one per line).
+- Files that hold data cannot be read by the AI: `.env`, CSV/Excel, SQL dumps (migrations still can), logs,
+  SQLite, PDFs, X12/HL7, keys, and anything in `storage/`, `logs/`, `backups/`, `dumps/`.
+- The AI works with the placeholders. They are put back on this PC in the answer and in what it writes
+  (files, edits, commands), so your project keeps the real values. The chat says what was replaced
+  (counts only).
+- It is pattern based: it lowers the risk, it is not a guarantee. A name in free text is only caught when it
+  is in your private words.
+
+### Forms from PDF and Word documents
+
+**Tools > AI Brain > Form from PDF/DOCX...** turns a paper form (a `.pdf` or `.docx`) into a dynamic web
+form in a Laravel project:
+
+1. The plugin reads the document itself: fillable PDF fields (text, check box, radio, drop-down, signature)
+   with their labels, Word form fields and content controls (text, date, drop-down, check box), blank lines
+   (`Name: ______`), check boxes (`☐ Yes ☐ No`), headings and tables (a table with a header and empty rows
+   becomes a repeating group, such as a medication list).
+2. It drafts a form JSON by rules, and the AI (optional) refines it: field types, required fields, single or
+   multiple choice, "if yes, explain" conditions (`show_if`), repeating groups, section titles. The privacy
+   filter applies; use a blank form.
+3. The JSON is saved as `resources/forms/<id>.json` and opened for you to check (Undo puts everything back).
+4. **Create the form pages in Laravel** (once per project) installs a small runtime that renders every JSON
+   in `resources/forms`: a controller, Blade views (each field type, repeating rows, signature pad), plain
+   JavaScript (conditions, add/remove rows, checks before sending; no build step), validation rules built
+   from the same JSON, a `form_submissions` table (answers encrypted with `APP_KEY`), and pages that list
+   and show the answers (behind your login; local only when the project has no login yet). Its look follows
+   the project: Tailwind, Bootstrap or a plain stylesheet.
+5. **Run php artisan migrate**, then open `/forms/<id>`.
+
+**Layout.** "Same as the document" (the default) makes the web form look like the paper one: a PDF is shown as
+its pages, with each input exactly where the original box was (same size, colors and font size); a Word file is
+shown as an HTML copy with its fonts, colors, spacing, numbered lists, tables (borders, shading, widths), images,
+header and footer, with the inputs in its blank lines, check boxes and empty table cells. Tables of empty boxes
+become repeating rows, and fields that do not apply are dimmed instead of hidden. On a phone a PDF page shrinks
+like a PDF viewer. "Web form" lays the same fields out in sections that adapt to any screen.
+
+After that, a form is just its JSON: edit it and reload the page. The format is described in
+`resources/forms/README.md`. Scanned PDFs (images only) have no text to read; OCR is not included. The
+agent can also read documents with the `read_document` tool.
 
 ### Built to fail less
 
@@ -85,6 +144,10 @@ License: Apache 2.0
 mvn test -Dtest=LiveAgentTest -Djrbrain.keyfile=<json with apiKey> -Djrbrain.project=<project folder>
 mvn test -Dtest=LiveCreateTest -Djrbrain.keyfile=<json with apiKey> -Djrbrain.parent=<folder> -Djrbrain.name=<new>
 mvn test -Dtest=LiveAgentTest ... -Djrbrain.api=openai -Djrbrain.work=plan   (OpenAI API, Plan mode)
+mvn test -Dtest=LivePrivacyTest -Djrbrain.keyfile=<json with apiKey>          (privacy filter, real model)
+mvn test -Dtest=PrivacyScanTest -Djrbrain.scan=<project folder>               (false-positive scan)
+mvn test -Dtest=LiveFormRefineTest -Djrbrain.keyfile=<json with apiKey>       (forms refined by a real model)
+mvn test -Dtest=LiveFormKitTest -Djrbrain.kitInto=<COPY of a Laravel project> (installs the form runtime)
 ```
 
 Needs PHP, Composer, Node/npm and Git on the PATH for commands and new projects.

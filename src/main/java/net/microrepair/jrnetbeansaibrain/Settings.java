@@ -139,6 +139,114 @@ public final class Settings {
         return prefs().getBoolean("showThinking", true);
     }
 
+    // ---------------------------------------------------------------- privacy, undo, chats, facts
+
+    public static final String PRIVACY_CLOUD = "cloud";
+    public static final String PRIVACY_ALWAYS = "always";
+    public static final String PRIVACY_OFF = "off";
+
+    /** cloud (every provider except a local one) | always | off. */
+    public static String privacyFilter() {
+        String v = prefs().get("privacyFilter", PRIVACY_CLOUD);
+        return PRIVACY_ALWAYS.equals(v) || PRIVACY_OFF.equals(v) ? v : PRIVACY_CLOUD;
+    }
+
+    /** The developer's private words (names of patients, clients, companies...), one per line. */
+    public static String privateWordsText() {
+        return prefs().get("privateWords", "");
+    }
+
+    /** Private words from the settings plus the project's .jrbrain/private-words.txt (and .jrpilot/). */
+    public static java.util.List<String> privateWords(Path root) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        addWords(out, privateWordsText());
+        if (root != null) {
+            for (String f : new String[] {".jrbrain/private-words.txt", ".jrpilot/private-words.txt"}) {
+                Path p = root.resolve(f);
+                if (Files.isRegularFile(p)) {
+                    try {
+                        addWords(out, Files.readString(p, StandardCharsets.UTF_8));
+                    } catch (IOException | RuntimeException ex) {
+                        // unreadable list: settings words only
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void addWords(java.util.List<String> out, String text) {
+        for (String w : text.split("\\r?\\n|,")) {
+            String t = w.strip();
+            if (t.length() >= 3 && !t.startsWith("#") && !out.contains(t)) {
+                out.add(t);
+            }
+        }
+    }
+
+    /** True when what is sent to this provider goes through the privacy filter. */
+    public static boolean privacyOn(Provider p) {
+        switch (privacyFilter()) {
+            case PRIVACY_OFF:
+                return false;
+            case PRIVACY_ALWAYS:
+                return true;
+            default:
+                return !isLocal(p);
+        }
+    }
+
+    /**
+     * The same for a client in use: decided by where the client really sends (its address and model), so a cloud
+     * model of a local Ollama is filtered. May ask the local server; not for the UI thread.
+     */
+    public static boolean privacyOn(Provider p, ChatClient c) {
+        switch (privacyFilter()) {
+            case PRIVACY_OFF:
+                return false;
+            case PRIVACY_ALWAYS:
+                return true;
+            default:
+                return !(p == Provider.OLLAMA_LOCAL || p == Provider.OPENAI_COMPATIBLE)
+                        || !ChatClient.isLocalAddress(c.endpoint()) || c.sendsToCloud();
+        }
+    }
+
+    /**
+     * A provider whose model runs on this PC or the local network (local Ollama, a local OpenAI-compatible
+     * server). A cloud model served through a local Ollama is not local.
+     */
+    public static boolean isLocal(Provider p) {
+        return (p == Provider.OLLAMA_LOCAL || p == Provider.OPENAI_COMPATIBLE)
+                && ChatClient.isLocalAddress(baseUrl(p)) && !ChatClient.isCloudModelName(model(p));
+    }
+
+    /** Save a git stash checkpoint before the first change of a message. */
+    public static boolean gitCheckpoint() {
+        return prefs().getBoolean("gitCheckpoint", true);
+    }
+
+    public static boolean saveChats() {
+        return prefs().getBoolean("saveChats", true);
+    }
+
+    /** Table columns from the migrations and .env names in the prompt (Laravel). */
+    public static boolean laravelFacts() {
+        return prefs().getBoolean("laravelFacts", true);
+    }
+
+    /** Also php artisan route:list (off by default: it starts the application). */
+    public static boolean laravelRoutes() {
+        return prefs().getBoolean("laravelRoutes", false);
+    }
+
+    /** The plugin's folder in the NetBeans user folder (saved chats). */
+    public static Path dataDir() {
+        String user = System.getProperty("netbeans.user");
+        return user == null || user.isBlank() ? Path.of(System.getProperty("user.home"), ".jrnetbeansaibrain")
+                : Path.of(user, "var", "jrnetbeansaibrain");
+    }
+
     public static Provider.Options options() {
         Provider.Options o = new Provider.Options();
         o.think = think();

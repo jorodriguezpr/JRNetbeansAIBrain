@@ -32,6 +32,7 @@ import org.openide.awt.ActionRegistration;
 @ActionRegistration(displayName = "Ask AI Brain about the Selection")
 @ActionReferences({
     @ActionReference(path = "Editors/Popup", position = 4010),
+    @ActionReference(path = "Editors/Popup/AI Brain", position = 50),
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 310)
 })
 public final class AskSelectionAction implements ActionListener {

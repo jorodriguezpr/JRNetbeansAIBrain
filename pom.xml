@@ -28,7 +28,7 @@
 
   <groupId>net.microrepair</groupId>
   <artifactId>jrnetbeansaibrain</artifactId>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
   <packaging>nbm</packaging>
 
   <name>JR NetBeans AI Brain</name>
@@ -71,6 +71,9 @@
     <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-keyring</artifactId><version>${netbeans.version}</version></dependency>
     <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-projectapi</artifactId><version>${netbeans.version}</version></dependency>
     <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-projectuiapi-base</artifactId><version>${netbeans.version}</version></dependency>
+
+    <!-- reads PDF forms (fillable fields and text) for "Form from PDF/DOCX"; bundled in the module -->
+    <dependency><groupId>org.apache.pdfbox</groupId><artifactId>pdfbox</artifactId><version>3.0.5</version></dependency>
 
     <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.10.2</version><scope>test</scope></dependency>
   </dependencies>

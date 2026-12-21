@@ -70,8 +70,15 @@ public final class BrainOptionsPanelController extends OptionsPanelController {
 
     @Override
     public JComponent getComponent(Lookup masterLookup) {
-        return panel();
+        if (scroll == null) {
+            scroll = new javax.swing.JScrollPane(panel());
+            scroll.setBorder(javax.swing.BorderFactory.createEmptyBorder());
+            scroll.getVerticalScrollBar().setUnitIncrement(16);
+        }
+        return scroll;
     }
+
+    private javax.swing.JScrollPane scroll;
 
     @Override
     public HelpCtx getHelpCtx() {

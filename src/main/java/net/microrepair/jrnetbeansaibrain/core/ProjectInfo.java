@@ -47,6 +47,8 @@ public final class ProjectInfo {
     public boolean nodeModulesInstalled;
     public String memory = "";
     public String memoryFile = "";
+    /** Laravel facts for the prompt (tables, .env names, routes), filled by the chat window; "" = none. */
+    public String facts = "";
 
     public boolean isLaravel() {
         return "Laravel".equals(framework);

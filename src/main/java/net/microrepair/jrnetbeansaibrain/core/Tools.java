@@ -93,6 +93,10 @@ public final class Tools {
     volatile java.util.function.Consumer<String> planSink;
     /** Unified diff of the last file change, for the chat window ({@link #takeLastDiff()}). */
     volatile String lastDiff;
+    /** Files the privacy filter keeps from the AI (data, not code); null = none. */
+    volatile java.util.function.Predicate<Path> hidden;
+    /** What this turn changed, for "Undo these changes". */
+    ChangeJournal journal;
     private final Supplier<ProjectInfo> info;
     private final Supplier<EditorState> editor;
     private final Map<String, Tool> tools = new LinkedHashMap<>();
@@ -109,12 +113,14 @@ public final class Tools {
         this.editor = editor;
         this.ide = ide == null ? Ide.NONE : ide;
         this.gate = gate;
+        this.journal = new ChangeJournal(ws.root(), () -> false);
         add(new ListDir());
         add(new Glob());
         add(new Grep());
         add(new ReadFile());
         add(new ProjectInfoTool());
         add(new EditorTool());
+        add(new ReadDocument());
         if (gate != null) {
             for (Tool t : new WriteTools(this).all()) {
                 add(t);
@@ -128,6 +134,25 @@ public final class Tools {
 
     public Gate gate() {
         return gate;
+    }
+
+    public ChangeJournal journal() {
+        return journal;
+    }
+
+    /** Use a journal that can also save a git checkpoint before the first change of a message. */
+    public void setJournal(ChangeJournal j) {
+        journal = j == null ? new ChangeJournal(ws.root(), () -> false) : j;
+    }
+
+    /** Files that must not be read (privacy filter), or null. */
+    public void setHidden(java.util.function.Predicate<Path> h) {
+        hidden = h;
+    }
+
+    boolean isHidden(Path p) {
+        java.util.function.Predicate<Path> h = hidden;
+        return h != null && h.test(p);
     }
 
     /** Where command output lines and plans go (set by the agent). */
@@ -463,7 +488,7 @@ public final class Tools {
                 if (fInc != null && !fInc.matches(f.getFileName())) {
                     return true;
                 }
-                if (Workspace.isSecretFile(f)) {
+                if (Workspace.isSecretFile(f) || isHidden(f)) {
                     return true;
                 }
                 String text;
@@ -552,6 +577,10 @@ public final class Tools {
             if (!Files.isRegularFile(f)) {
                 throw new ToolError("'" + given + "' does not exist. Use glob to find the right path.");
             }
+            if (!Workspace.isSecretFile(f) && isHidden(f)) {
+                throw new ToolError("'" + given + "' holds data, not code, so the privacy filter keeps it from the AI. "
+                        + "Work from the code (models, migrations, controllers) or ask the developer about its format.");
+            }
             String text = text(f);
             known.put(f, hash(text));
             if (Workspace.isSecretFile(f)) {
@@ -602,6 +631,59 @@ public final class Tools {
     }
 
     // ---------------------------------------------------------------- project_info
+
+    /** read_document: a PDF or Word form as an outline plus a draft form JSON (jrbrain-form/1). */
+    final class ReadDocument implements Tool {
+        public String name() {
+            return "read_document";
+        }
+
+        public String description() {
+            return "Read a PDF or Word (.docx) document in the project: its headings, text, tables and form fields "
+                    + "(fillable fields, blank lines, check boxes), plus a draft dynamic-form JSON (jrbrain-form/1) for "
+                    + "the Laravel form runtime (resources/forms/<id>.json). Use it to turn paper forms into web forms.";
+        }
+
+        public Map<String, Object> parameters() {
+            return schema(new Object[][] {{"path", "string", "Path of the .pdf or .docx file, relative to the project."}},
+                    "path");
+        }
+
+        public String label(Map<String, Object> a) {
+            return "Read document " + Json.str(a, "path", "");
+        }
+
+        public String run(Map<String, Object> a) throws ToolError, IOException {
+            String given = need(a, "path");
+            Path f = ws.resolve(given);
+            if (!Files.isRegularFile(f)) {
+                throw new ToolError("'" + given + "' does not exist. Use glob to find it (for example **/*.pdf).");
+            }
+            if (isHidden(f)) {
+                throw new ToolError("The privacy filter keeps documents from the AI (they may hold personal data). The "
+                        + "developer can convert a blank form with Tools > AI Brain > Form from PDF/DOCX.");
+            }
+            String n = f.getFileName().toString().toLowerCase(Locale.ROOT);
+            net.microrepair.jrnetbeansaibrain.core.forms.DocModel doc;
+            if (n.endsWith(".pdf")) {
+                doc = net.microrepair.jrnetbeansaibrain.core.forms.PdfExtractor.read(f);
+            } else if (n.endsWith(".docx")) {
+                doc = net.microrepair.jrnetbeansaibrain.core.forms.DocxExtractor.read(f);
+            } else {
+                throw new ToolError("Only .pdf and .docx files can be read (save .doc files as .docx first).");
+            }
+            String id = net.microrepair.jrnetbeansaibrain.core.forms.FormSchema.slug(
+                    n.replaceAll("\\.(pdf|docx)$", ""), "-");
+            Map<String, Object> draft = net.microrepair.jrnetbeansaibrain.core.forms.FormSchema.draft(doc, id, "");
+            StringBuilder b = new StringBuilder(doc.outline(14000));
+            for (String w : doc.warnings) {
+                b.append("\nNote: ").append(w);
+            }
+            b.append("\n\nDraft form JSON (rules only; improve labels, types, required, show_if, repeaters):\n")
+                    .append(net.microrepair.jrnetbeansaibrain.core.forms.FormSchema.pretty(draft));
+            return cut(b.toString(), MAX_RESULT_CHARS);
+        }
+    }
 
     final class ProjectInfoTool implements Tool {
         public String name() {

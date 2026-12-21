@@ -136,15 +136,14 @@ final class WriteTools {
             before = before.substring(1);
         }
         t.lastDiff = Diff.of(before, text).unified(3, 600);
+        t.journal.mkdirs(p.getParent());
+        t.journal.file(p);
         if (!t.ide.replaceOpenText(p, text)) {
             boolean crlf = oldRaw != null ? oldRaw.contains("\r\n") : false;
             boolean bom = oldRaw != null && oldRaw.startsWith("﻿");
             String out = crlf ? text.replace("\r\n", "\n").replace("\n", "\r\n") : text;
             if (bom && !out.startsWith("﻿")) {
                 out = "﻿" + out;
-            }
-            if (p.getParent() != null) {
-                Files.createDirectories(p.getParent());
             }
             Files.writeString(p, out, StandardCharsets.UTF_8);
             t.ide.refresh(p);
@@ -525,7 +524,7 @@ final class WriteTools {
             if (Files.exists(p)) {
                 throw new ToolError("'" + t.ws.rel(p) + "' is a file.");
             }
-            Files.createDirectories(p);
+            t.journal.mkdirs(p);
             t.ide.refresh(p.getParent() == null ? p : p.getParent());
             return "Created folder " + t.ws.rel(p);
         }
@@ -573,10 +572,10 @@ final class WriteTools {
             if (!d.allowed) {
                 return denied(d);
             }
-            if (to.getParent() != null) {
-                Files.createDirectories(to.getParent());
-            }
+            t.journal.beforeMove();
+            t.journal.mkdirs(to.getParent());
             Files.move(from, to);
+            t.journal.moved(from, to);
             Integer h = t.known.remove(from);
             if (h != null) {
                 t.known.put(to, h);
@@ -636,7 +635,14 @@ final class WriteTools {
             if (!d.allowed) {
                 return denied(d);
             }
+            boolean dir = Files.isDirectory(p);
+            if (!dir) {
+                t.journal.file(p);
+            }
             Files.delete(p);
+            if (dir) {
+                t.journal.dirDeleted(p);
+            }
             t.known.remove(p);
             t.ide.refresh(p.getParent() == null ? t.ws.root() : p.getParent());
             return "Deleted " + t.ws.rel(p);
@@ -687,6 +693,7 @@ final class WriteTools {
             if (!d.allowed) {
                 return denied(d);
             }
+            t.journal.command();
             t.runner.reset();
             CommandRunner.Result r = t.runner.run(cmd, t.ws.root(), timeout, line -> {
                 java.util.function.Consumer<String> sink = t.progress;

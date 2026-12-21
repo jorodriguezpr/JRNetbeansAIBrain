@@ -1,6 +1,6 @@
 # JR NetBeans AI Brain (JRNetbeansAIBrain)
 # Copyright 2026 Jose Rodriguez Arroyo
-# Developer: Jose Rodriguez Arroyo <jrpcone@gmail.com>
+# Developer: Jose Rodriguez Arroyo - https://microrepair.net
 # Website: https://microrepair.net | GitHub: https://github.com/jorodriguezpr
 # Project: https://github.com/jorodriguezpr/JRNetbeansAIBrain
 #
