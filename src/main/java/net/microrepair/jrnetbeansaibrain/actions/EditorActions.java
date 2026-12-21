@@ -101,6 +101,26 @@ public final class EditorActions {
         }
     }
 
+    @ActionID(category = "Edit", id = "net.microrepair.jrnetbeansaibrain.editor.DuplicateTab")
+    @ActionRegistration(displayName = "Duplicate a Tab...")
+    @ActionReference(path = "Editors/Popup/AI Brain", position = 600, separatorBefore = 550)
+    public static final class DuplicateTab implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            net.microrepair.jrnetbeansaibrain.ui.ChatTopComponent.openChat().duplicateTab();
+        }
+    }
+
+    @ActionID(category = "Edit", id = "net.microrepair.jrnetbeansaibrain.editor.DuplicatePage")
+    @ActionRegistration(displayName = "Duplicate this Page / Form...")
+    @ActionReference(path = "Editors/Popup/AI Brain", position = 610)
+    public static final class DuplicatePage implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            net.microrepair.jrnetbeansaibrain.ui.ChatTopComponent.openChat().duplicatePage();
+        }
+    }
+
     @ActionID(category = "Edit", id = "net.microrepair.jrnetbeansaibrain.editor.Explain")
     @ActionRegistration(displayName = "Explain")
     @ActionReference(path = "Editors/Popup/AI Brain", position = 200)

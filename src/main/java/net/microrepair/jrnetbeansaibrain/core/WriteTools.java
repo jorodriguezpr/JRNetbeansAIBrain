@@ -130,7 +130,7 @@ final class WriteTools {
     }
 
     /** Write the new text (LF line endings) keeping the file's line endings and BOM; through the editor if open. */
-    private void apply(Path p, String text, String oldRaw) throws IOException {
+    void apply(Path p, String text, String oldRaw) throws IOException {
         String before = oldRaw == null ? "" : oldRaw.replace("\r\n", "\n");
         if (before.startsWith("﻿")) {
             before = before.substring(1);
@@ -169,6 +169,33 @@ final class WriteTools {
             }
         }
         return "";
+    }
+
+    /** The same check for a text that is not in the file yet. Returns "" when no problem was found. */
+    String checkText(Path p, String text) {
+        String n = p.getFileName().toString().toLowerCase(Locale.ROOT);
+        String r;
+        if (n.endsWith(".php") && !n.endsWith(".blade.php")) {
+            Path tmp = null;
+            try {
+                tmp = Files.createTempFile("jrbrain-check", ".php");
+                Files.writeString(tmp, text, StandardCharsets.UTF_8);
+                r = phpLint(tmp).replace(tmp.toString(), t.ws.rel(p));
+            } catch (IOException ex) {
+                return "";
+            } finally {
+                try {
+                    if (tmp != null) {
+                        Files.deleteIfExists(tmp);
+                    }
+                } catch (IOException ignore) {
+                    // a temporary file
+                }
+            }
+        } else {
+            r = check(p, text);
+        }
+        return r.contains("no syntax errors") ? "" : r.replace("Fix it now:", "").strip();
     }
 
     private String phpLint(Path p) {
@@ -689,7 +716,9 @@ final class WriteTools {
                         + "assets use npm run build.");
             }
             int timeout = Math.max(10, Math.min(1800, Json.num(a, "timeout_seconds", 300)));
-            Gate.Decision d = ask(new Gate.Change(Gate.Kind.COMMAND, ".", "", "", cmd, "", Gate.isDangerous(cmd)));
+            String risk = TestRunner.isTestCommand(cmd) ? TestRunner.databaseRisk(t.ws.root()) : "";
+            Gate.Decision d = ask(new Gate.Change(Gate.Kind.COMMAND, ".", "", "", cmd, risk,
+                    !risk.isEmpty() || Gate.isDangerous(cmd)));
             if (!d.allowed) {
                 return denied(d);
             }

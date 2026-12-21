@@ -1,0 +1,619 @@
+<html>
+<head>
+<style>
+body { font-family: sans-serif; font-size: 11pt; margin: 10px; color: #222222; }
+h1 { font-size: 18pt; color: #1f4e79; margin-bottom: 2px; }
+h2 { font-size: 14pt; color: #1f4e79; margin-top: 18px; border-bottom: 1px solid #cccccc; }
+h3 { font-size: 12pt; color: #333333; margin-top: 12px; margin-bottom: 4px; }
+p { margin-top: 4px; margin-bottom: 6px; }
+li { margin-bottom: 3px; }
+code { font-family: monospace; color: #8a3b12; }
+pre { font-family: monospace; background-color: #f4f4f4; padding: 6px; }
+table { border-collapse: collapse; }
+th { background-color: #e8eef5; text-align: left; padding: 4px; }
+td { padding: 4px; vertical-align: top; border-bottom: 1px solid #e3e3e3; }
+.tip { background-color: #eef6ee; padding: 6px; }
+.warn { background-color: #fff4e0; padding: 6px; }
+.dim { color: #666666; }
+</style>
+</head>
+<body>
+
+<h1>JR NetBeans AI Brain - Help</h1>
+<p class="dim">An AI coding assistant for Apache NetBeans, made for PHP and Laravel projects. Version @VERSION@.</p>
+
+<p><b>Contents:</b>
+<a href="#start">Getting started</a> &middot;
+<a href="#chat">The chat window</a> &middot;
+<a href="#modes">Work modes</a> &middot;
+<a href="#providers">AI providers</a> &middot;
+<a href="#changes">Changes and Undo</a> &middot;
+<a href="#editor">Editor actions</a> &middot;
+<a href="#newproject">New project</a> &middot;
+<a href="#laravel">Laravel tools</a> &middot;
+<a href="#task">Laravel task mode</a> &middot;
+<a href="#offline">Working offline</a> &middot;
+<a href="#experts">Laravel experts (no AI)</a> &middot;
+<a href="#duplicatetab">Duplicate a tab</a> &middot;
+<a href="#duplicatepage">Duplicate a page / form</a> &middot;
+<a href="#knowledge">Knowledge cards</a> &middot;
+<a href="#privacy">Privacy filter</a> &middot;
+<a href="#forms">Forms from PDF/DOCX</a> &middot;
+<a href="#settings">Settings</a> &middot;
+<a href="#reference">Quick reference</a> &middot;
+<a href="#trouble">Troubleshooting</a> &middot;
+<a href="#files">Files it uses</a> &middot;
+<a href="#about">About</a></p>
+
+<!-- ===================================================================== -->
+<h2><a name="start">Getting started</a></h2>
+<ol>
+<li><b>Choose an AI provider.</b> Tools &gt; AI Brain &gt; <b>AI Providers...</b>: pick a provider (for example Ollama
+Cloud), check its address and model, choose where its key comes from, press <b>Test connection</b>, then <b>Use in
+the chat</b>. See <a href="#providers">AI providers</a>.</li>
+<li><b>Open the chat.</b> Tools &gt; AI Brain &gt; <b>Open AI Brain Chat</b>, Window &gt; AI Brain, or
+<code>Ctrl+Alt+Shift+B</code>.</li>
+<li><b>Pick the project</b> in the list at the top of the chat (it follows the file you have open).</li>
+<li><b>Pick the mode</b>: <b>Chat</b> to ask, <b>Plan</b> to get a plan first, <b>Agent</b> to let the AI make changes,
+<b>Laravel task</b> for guided Laravel work. See <a href="#modes">Work modes</a>.</li>
+<li><b>Ask.</b> Enter sends, Shift+Enter makes a new line. Every change is shown as a diff for you to accept.</li>
+</ol>
+<p class="tip"><b>Tip:</b> select code in the editor before you ask: the AI gets the selection. A file name in an
+answer opens that file when you click it.</p>
+
+<!-- ===================================================================== -->
+<h2><a name="chat">The chat window</a></h2>
+<h3>Top row</h3>
+<ul>
+<li><b>Project list</b>: the project the AI works on. It never reads or writes outside that folder.</li>
+<li><b>Mode</b> and, in Agent mode, the <b>permission</b> list: what the AI may do without asking.</li>
+<li><b>AI</b>: the provider and model of this chat. You can switch at any time; the conversation continues.</li>
+<li><b>Privacy filter on/off</b>: whether private values are hidden before anything is sent (see
+<a href="#privacy">Privacy filter</a>).</li>
+<li><b>New chat</b> forgets the conversation; <b>Chats...</b> reopens or deletes a saved chat of this project;
+<b>Settings</b> opens the plugin settings; <b>Help</b> opens this page.</li>
+</ul>
+<h3>Buttons above the input</h3>
+<ul>
+<li><b>New project...</b>: create a whole application from a description (<a href="#newproject">more</a>).</li>
+<li><b>Fix last error</b>: the newest error of the Laravel log goes to the AI, which fixes it.</li>
+<li><b>Run tests</b>: runs Pest or PHPUnit; the AI can fix what fails.</li>
+<li><b>Work offline</b>: use the small model on this PC instead of the AI provider (<a href="#offline">more</a>).</li>
+</ul>
+<h3>What the chat shows</h3>
+<ul>
+<li>The answer as it is written, and (optionally) the model's thinking.</li>
+<li>The AI's plan as a checklist, and every step it takes ("Read routes/web.php", "Edit app/Models/Post.php", "Run
+php artisan migrate"), each with its result or diff one click away.</li>
+<li>Code blocks have <b>Insert at cursor</b> and <b>Copy</b>.</li>
+<li>Links under an answer: <b>Undo these changes</b>, <b>Run php artisan migrate</b>, <b>Run the tests</b>, <b>Carry
+out this plan in Agent mode</b>, <b>REMEMBER</b> notes and others, depending on what happened.</li>
+</ul>
+
+<!-- ===================================================================== -->
+<h2><a name="modes">Work modes</a></h2>
+<table>
+<tr><th>Mode</th><th>What it does</th></tr>
+<tr><td><b>Chat</b></td><td>Answers questions about the project. It reads files but changes nothing.</td></tr>
+<tr><td><b>Plan</b></td><td>Explores the project and writes a plan: findings, steps with files and commands, checks
+and risks. One click (<b>Carry out this plan in Agent mode</b>) starts the work.</td></tr>
+<tr><td><b>Agent</b></td><td>Does the work: reads, creates and edits files, runs commands (php artisan, composer, npm,
+tests). Every change follows the permission you chose.</td></tr>
+<tr><td><b>Laravel task</b></td><td>A guided way for small and fast models: a checked plan with one file per step, checks
+on every file, tests at the end. See <a href="#task">Laravel task mode</a>.</td></tr>
+</table>
+<h3>Permissions (Agent mode)</h3>
+<ul>
+<li><b>Ask before every change</b>: you see a diff and choose Accept, Accept all in this chat, or Reject (with a note
+for the AI).</li>
+<li><b>Accept file edits, ask for commands</b>: file changes are made; commands still ask.</li>
+<li><b>Accept edits and commands</b>: the AI works without asking, except for dangerous commands.</li>
+<li><b>Read only</b>: like Plan, nothing is changed.</li>
+</ul>
+<p>Dangerous commands (deleting files, <code>migrate:fresh</code> and other commands that erase the database, git push,
+reset or clean, and similar) always ask, whatever the permission.</p>
+
+<!-- ===================================================================== -->
+<h2><a name="providers">AI providers</a></h2>
+<p>Tools &gt; AI Brain &gt; <b>AI Providers...</b> (also in Tools &gt; Options &gt; Advanced &gt; AI Brain). Each provider has
+its own address, model (<b>Load models</b> lists the models of your account), key source and <b>Test
+connection</b>.</p>
+<table>
+<tr><th>Provider</th><th>Address</th><th>Key</th></tr>
+<tr><td>Ollama Cloud</td><td><code>https://ollama.com</code></td><td>ollama.com &gt; Settings &gt; Keys</td></tr>
+<tr><td>Ollama (local)</td><td><code>http://127.0.0.1:11434</code></td><td>none</td></tr>
+<tr><td>jrbtbrain bridge</td><td><code>http://127.0.0.1:11435</code></td><td>none (the phone holds it)</td></tr>
+<tr><td>Claude</td><td><code>https://api.anthropic.com</code></td><td>console.anthropic.com</td></tr>
+<tr><td>OpenAI</td><td><code>https://api.openai.com/v1</code></td><td>platform.openai.com</td></tr>
+<tr><td>Google Gemini</td><td><code>https://generativelanguage.googleapis.com/v1beta/openai</code></td><td>aistudio.google.com</td></tr>
+<tr><td>OpenAI-compatible</td><td>your server's <code>/v1</code> address (LM Studio, OpenRouter, Groq, vLLM...)</td><td>as the server needs</td></tr>
+<tr><td>Copilot app (experimental, Windows)</td><td>path of <code>copilotapp.exe</code></td><td>none (your Microsoft account)</td></tr>
+</table>
+<p><b>Where the key comes from</b>: saved in NetBeans (the keyring), a credentials file (JSON with an <code>apiKey</code>
+field), an environment variable (<code>OLLAMA_API_KEY</code>, <code>ANTHROPIC_API_KEY</code>, <code>OPENAI_API_KEY</code>,
+<code>GEMINI_API_KEY</code>), or no key.</p>
+
+<!-- ===================================================================== -->
+<h2><a name="changes">Changes, Undo and checkpoints</a></h2>
+<ul>
+<li>Every change is a diff. In Agent mode with "Ask before every change" you accept or reject each one.</li>
+<li><b>Undo these changes</b> (under an answer) puts every file back as it was and removes the files it created.
+Commands that ran are not undone.</li>
+<li>Before the first change of a message, a <b>git checkpoint</b> is saved as a git stash entry (your files are not
+touched). You can turn it off in Settings.</li>
+<li>Open files are changed through the editor, so Ctrl+Z works there too.</li>
+<li>After every change: <code>php -l</code>, a JSON check and a Blade check run; problems go back to the AI.</li>
+<li>A file must be read before it is changed and must not have changed since; edits replace exact text. Line
+endings and BOM are kept.</li>
+</ul>
+
+<!-- ===================================================================== -->
+<h2><a name="editor">Editor actions</a></h2>
+<ul>
+<li><b>Right-click &gt; AI Brain</b> in the editor: <b>Fix with AI...</b> (paste the error, or it takes it from the
+clipboard), <b>Explain</b>, <b>Add Comments</b>, <b>Write Tests</b>, <b>Optimize</b>. They work on the selection, or
+on the whole file when nothing is selected.</li>
+<li><b>Ask AI Brain about the Selection</b> sends the selected code to the chat.</li>
+<li><b>Insert at cursor</b> on a code block of an answer puts it into the editor (Ctrl+Z undoes it).</li>
+</ul>
+
+<!-- ===================================================================== -->
+<h2><a name="newproject">New project</a></h2>
+<p><b>New project...</b> in the chat (or Tools &gt; AI Brain &gt; New Project with AI...): describe the application and
+choose <b>Laravel</b> (Blade + JavaScript + Vite), <b>Laravel with Breeze login</b>, <b>plain PHP</b> or an <b>empty
+folder</b>. The skeleton is installed with the official tools (composer create-project, npm install), saved in a
+first git commit and opened in NetBeans; then the agent builds the application: migrations, models, Form Requests,
+controllers, routes, Blade pages, JavaScript, seed data, build and tests.</p>
+<p class="dim">Needs PHP, Composer, Node/npm and Git on the PATH.</p>
+
+<!-- ===================================================================== -->
+<h2><a name="laravel">Laravel tools</a></h2>
+<ul>
+<li><b>Project detection</b>: the exact Laravel version and packages (Livewire, Breeze, Inertia, Sanctum, Pest...),
+Vite, Tailwind, Bootstrap, Alpine, Vue, React. Symfony, WordPress, plain PHP, Node, Maven/Gradle and Python are
+recognised too.</li>
+<li><b>Laravel facts</b>: the table columns from the migrations and the names of the <code>.env</code> settings (never
+their values) go with every question, so the AI needs fewer steps. Optionally the routes from <code>php artisan
+route:list</code> (Settings).</li>
+<li><b>Fix last error</b>: the newest error of <code>storage/logs</code>, without its data values, goes to the AI, which
+fixes it.</li>
+<li><b>Run tests</b>: Pest or PHPUnit; the AI can fix what fails and the tests run again until they pass (at most 5
+rounds). It warns before tests that would erase your development database.</li>
+<li><b>Project notes</b>: write your rules in <code>JRBRAIN.md</code> (or <code>AGENTS.md</code>) in the project folder;
+the AI follows them. When the AI suggests a <b>REMEMBER</b> note, one click adds it to <code>JRBRAIN.md</code>.</li>
+</ul>
+
+<!-- ===================================================================== -->
+<h2><a name="task">Laravel task mode (guided agent)</a></h2>
+<p>Choose <b>Laravel task</b> in the mode list (or Tools &gt; AI Brain &gt; Laravel Task Mode) and describe the change,
+for example: <i>add a priority field to tasks (low, normal, high), chosen in the forms, shown in the list,
+validated</i>.</p>
+<ol>
+<li><b>Plan</b>: the AI answers with one step per file. The plugin checks the plan against the project (real paths,
+never edits a migration that exists, new migrations get their date, no secrets or vendor files) and shows it: OK or
+Cancel, and whether to run the tests.</li>
+<li><b>One file per step</b>: the AI writes each file with only what that step needs. <code>php -l</code> and a Blade
+check run on every answer. Every change is a diff you accept or reject.</li>
+<li><b>Tests</b>: Pest or PHPUnit run at the end; failures go back to the AI for at most 2 rounds.</li>
+<li>A <b>Run php artisan migrate</b> link appears when the task added a migration. <b>Undo</b> takes back the whole
+task.</li>
+</ol>
+<p><b>Models</b> (Settings): <b>Model for Laravel tasks</b> (empty = <code>gpt-oss:20b</code> on Ollama Cloud, or the chat's
+model with other providers). When it fails, <b>If it fails, continue with</b> takes over for the rest of the task
+(empty = <code>glm-5.3-flash</code> on Ollama Cloud; <code>-</code> = none). The chat says when it switched. Offline, the
+<a href="#experts">Laravel experts</a> try the task first; then the offline model does it (slow).</p>
+
+<!-- ===================================================================== -->
+<h2><a name="offline">Working offline</a></h2>
+<p>When the AI provider cannot be reached (no internet, server error, plan limit), a small model on this PC can
+help, and the <a href="#experts">Laravel experts</a> work without any model.</p>
+<h3>Set it up (once, with internet)</h3>
+<ul>
+<li><b>With Ollama</b>: <code>ollama pull qwen2.5-coder:7b</code> (about 4.7 GB on disk, 5.5 GB of memory while it
+works).</li>
+<li><b>Without Ollama</b> (64-bit Windows): Settings &gt; <b>Run it with</b> = <b>Built-in runner</b>, choose the model,
+press <b>Install</b>. llama.cpp and the model are downloaded once to <code>%LOCALAPPDATA%\JRNetbeansAIBrain</code>
+and started and stopped by the plugin. Use the 7B; the 1.5B is faster but often wrong.</li>
+<li>Settings &gt; <b>When that happens</b>: <b>Ask me</b>, <b>Automatic</b> or <b>Off</b>; press <b>Check</b>. The <b>Work
+offline</b> box in the chat switches by hand.</li>
+</ul>
+<h3>What the offline model can do</h3>
+<ul>
+<li>It sees the selected code, the function at the cursor, or the files you name, and answers once. It runs no
+commands and does no work over many files.</li>
+<li><b>Choose Agent mode to get changes</b> (in Chat mode it only answers). It can change the code at the cursor, a file
+you name ("add priority to the fillable fields in app/Models/Task.php", even when it is not open), or create new
+files.</li>
+<li>Long files without a function at the cursor (a Blade view, a config file, up to 24,000 characters) are given
+whole and the model writes only the lines to change. Check the diff: a small model sometimes puts lines in the wrong
+place. Bigger files: select the part to change.</li>
+<li>Ask for one change at a time and name the file. Without a graphics card, a short answer takes about half a minute
+to a minute. Nothing goes to the internet.</li>
+</ul>
+
+<!-- ===================================================================== -->
+<h2><a name="experts">Laravel experts (no AI)</a></h2>
+<p>When the chat works offline, Laravel experts built into the plugin answer first. They write the code themselves,
+from the project's own files, in seconds, without an AI model. The local model is only asked for the fields of an
+entity when your request lists none. They know Laravel 10, 11, 12 and 13 and follow your project: its version
+(<code>casts()</code> or <code>$casts</code>, bootstrap/app.php or the kernels), CSS framework (Tailwind, Bootstrap or none),
+layout, flash message, PHPUnit or Pest, and the style of your existing fields.</p>
+<table>
+<tr><th>Ask (English or Spanish)</th><th>What you get</th></tr>
+<tr><td><i>crud for products with name, sku unique, price decimal, stock integer default 0, category, status (draft,
+published; default draft)</i></td><td>Migration, model (casts, relations, defaults), factory, Store/Update Form Requests,
+controller (no N+1 queries), routes, Blade pages (list, create, edit, detail, form) and feature tests. The related model
+gets its hasMany.</td></tr>
+<tr><td><i>create an API for orders with ...</i></td><td>The same as a JSON API: API controller, JsonResource,
+routes/api.php and JSON tests.</td></tr>
+<tr><td><i>add a field cost decimal to inventories</i><br><i>agrega un campo prioridad (baja, normal, alta; por defecto
+normal) a tasks</i></td><td>A new migration, the model, the validation (Form Requests, the controller's rules() or
+validate()), the form (a copy of one of your own fields), the list, the detail page, the factory, and the data your
+tests send.</td></tr>
+<tr><td><i>review the project</i> / <i>revisa este archivo</i></td><td>About 25 rules: SQL injection, mass assignment,
+CSRF, unescaped output, N+1 queries, queries in loops, env() outside config, dd() left in the code, and what changed in
+Laravel 10 and 11.</td></tr>
+<tr><td><i>improve this file</i> / <i>mejora el proyecto</i></td><td>The review plus its automatic fixes, as changes you
+accept.</td></tr>
+<tr><td><i>upgrade</i> / <i>que version de Laravel</i></td><td>The version, the PHP it needs, code that depends on the
+version, and the upgrade steps.</td></tr>
+</table>
+<h3>How to write the request</h3>
+<ul>
+<li><b>Name the table</b> as it is in the project ("to inventories", "a tasks"). If it does not exist, the expert
+lists the tables it knows.</li>
+<li><b>Types</b> may follow the name (<i>price decimal</i>, <i>notes text</i>); without one the type is guessed from the
+name (price -&gt; decimal, is_active -&gt; boolean, category -&gt; a key to categories when that table exists).</li>
+<li><b>Options</b>: <i>status (draft, published; default draft)</i>. <b>Modifiers</b>: <i>unique</i>, <i>nullable</i> or
+<i>optional</i>, <i>default X</i>, <i>belongs to categories</i>.</li>
+<li>Types it knows: string, text, integer, decimal, float, boolean, date, datetime, time, email, url, json, uuid, a
+list of options, a foreign key.</li>
+</ul>
+<h3>Where it works</h3>
+<ul>
+<li>Offline, automatically, before the offline model.</li>
+<li>Any time: start the request with <code>/expert</code>, for example <code>/expert review the project</code>.</li>
+<li>Tools &gt; AI Brain &gt; <b>Laravel Expert</b>: Review This File, Review the Project, Apply the Automatic Fixes to This
+File, Version and Upgrade Check.</li>
+<li>In Laravel task mode offline, before the guided agent.</li>
+</ul>
+<p>Files are created or changed only in <b>Agent</b> or <b>Laravel task</b> mode; in Chat mode the expert describes the
+files. Every file is a diff to accept, <b>Undo</b> takes back the whole answer, and links run the migration and the
+tests. Not generated: file uploads and JSON fields in forms (a note says so).</p>
+
+<!-- ===================================================================== -->
+<h2><a name="duplicatetab">Duplicate a tab</a></h2>
+<p>For Blade pages with tabs whose bodies are in <code>@include</code> files: the page has the list of tab headers
+(links with <code>data-bs-toggle=&quot;tab&quot;</code> and <code>href=&quot;#pane-id&quot;</code>) and one pane per tab with an
+<code>@include</code> of its body. <b>Duplicate a Tab</b> makes a new tab from one of them, with nothing repeated.
+It needs no AI and works online and offline.</p>
+<p><b>Start it</b> with the page (or one of its tab files) open in the editor: right-click &gt; AI Brain &gt; <b>Duplicate a
+Tab...</b>, Tools &gt; AI Brain &gt; <b>Laravel Expert: Duplicate a Tab...</b>, or ask in the chat (<i>duplicate a tab</i>,
+<i>duplica una pesta&ntilde;a</i>).</p>
+<ol>
+<li><b>You choose the tab</b> to copy in the list, write the new tab's <b>title</b> and a <b>prefix</b> for the new names
+(suggested from the title), and where it goes (right after that tab, or at the end).</li>
+<li>The <b>preview</b> says what will be copied; tick or untick each route.</li>
+<li>Every file is shown as a diff for you to accept; <b>Undo</b> takes back the whole copy.</li>
+</ol>
+<table>
+<tr><th>What</th><th>What happens</th></tr>
+<tr><td>The tab body</td><td>A new include file. Every element id gets a new name where it is an id (<code>id</code>,
+<code>for</code>, <code>aria-*</code>, <code>-&gt;id()</code>, <code>#id</code> in scripts, <code>getElementById</code>), so no id
+is repeated. Field <code>name</code>s, classes and text stay the same.</td></tr>
+<tr><td>The page</td><td>The new tab header and pane (not active), the <code>@include</code> of the new file.</td></tr>
+<tr><td>JavaScript</td><td>The handlers and functions that belong to the tab are copied with the new ids, function names
+and variable names. Handlers shared by every tab (by class) are not copied: they already work for the new tab. A
+copied block that also uses another tab's element gets a <code>NOTE</code> comment.</td></tr>
+<tr><td>Routes and controller</td><td>Routes only this tab uses are copied with a new URL, name and controller method
+(a copy of the original method). Routes other tabs or pages also use stay shared; tick them in the preview to copy them
+too.</td></tr>
+<tr><td>PHP variables</td><td>Variables of the page's <code>@php</code> block that only this tab uses are copied with new
+names.</td></tr>
+</table>
+<p><b>New names</b>: when the tab's names have their own word (a prefix in most of its ids, such as <i>sales</i> in
+<code>sales-tab</code>, <code>SalesGrid</code>, <code>frm-sales</code>), that word is replaced by your prefix in the same case.
+Otherwise your prefix is added in each name's own style (<code>frm-search</code> -&gt; <code>returns-frm-search</code>,
+<code>StateFilter</code> -&gt; <code>ReturnsStateFilter</code>, functions and methods get it at the end).</p>
+<p><b>Comments</b>: everything new is between <code>BEGIN ... of tab "New" (copy of "Old")</code> and
+<code>END ... of tab "New"</code> comments: Blade comments in the page and the new file, <code>//</code> comments in the
+JavaScript, the routes, the page's PHP variables and the controller. Then change in the copied controller methods
+what is different for the new tab.</p>
+
+<!-- ===================================================================== -->
+<h2><a name="duplicatepage">Duplicate a page / form</a></h2>
+<p>Makes a new Blade page (for example a new form) from a whole existing one, with new element ids so the two never
+clash. It needs no AI and works online and offline.</p>
+<p><b>Start it</b> with the page open in the editor: right-click &gt; AI Brain &gt; <b>Duplicate this Page / Form...</b>,
+Tools &gt; AI Brain &gt; <b>Laravel Expert: Duplicate a Page / Form...</b>, or ask in the chat (<i>duplicate this form</i>,
+<i>duplica este formulario</i>). Write the new page's <b>title</b> and a <b>prefix</b> for the new names; the preview shows
+what will be copied, with a check box per part and per route. Every file is a diff to accept; <b>Undo</b> takes back
+the whole copy.</p>
+<table>
+<tr><th>What</th><th>What happens</th></tr>
+<tr><td>The page</td><td>A new view next to the original (the file name gets the prefix), with new element ids, its
+scripts, and its <code>@section('title')</code> set to the new title.</td></tr>
+<tr><td>Its parts (<code>@include</code>)</td><td>Parts only this page uses (also the parts of those parts) are copied with
+new ids, and the new page includes the copies. Layouts, components and parts other pages use stay shared; tick a part
+in the preview to copy it anyway.</td></tr>
+<tr><td>Opening the new page</td><td>The route whose controller method returns the page is copied with a new URL and
+name, and its method is copied to return the new page.</td></tr>
+<tr><td>Other routes</td><td>Routes only this page uses are copied with new URLs, names and controller methods (the
+copied page calls them). Routes other pages also use stay shared.</td></tr>
+<tr><td>Ids used by .js files</td><td>An id that a <code>.js</code> file of the project uses keeps its name, so that script
+still finds it; the preview lists them.</td></tr>
+</table>
+<p>Field <code>name</code>s stay the same, so the copied controller methods read the same request fields. The new code
+in routes and controllers is between <code>BEGIN ... of page "New" (copy of ...)</code> and <code>END</code> comments, and
+the new Blade files start and end with the same comments.</p>
+
+<!-- ===================================================================== -->
+<h2><a name="dbtable">Generate from a database table</a></h2>
+<p>Makes the pages (or a JSON API) for a table that already exists in the real database, also one made outside
+Laravel with its own names, keys and no <code>created_at</code>. No AI; online and offline.</p>
+<p><b>Start it</b> from Tools &gt; AI Brain &gt; <b>Laravel Expert: Generate from a Database Table...</b> The plugin reads
+the database <b>structure</b> (tables, columns, primary, unique and foreign keys) with the project's own PHP and
+connection settings, so every driver the project uses works: MySQL / MariaDB, PostgreSQL, SQL Server and SQLite. It
+reads <b>no rows</b> and shows no settings or passwords. The structure is kept until you press <b>Read the Database
+Again</b>. Pick a table, check the model name and the preview, choose pages or API.</p>
+<table>
+<tr><th>The table has</th><th>What the generated code does</th></tr>
+<tr><td>Its own name (<code>tblCustomers</code>, <code>sales.Orders</code>)</td><td>The model gets <code>$table</code>; the
+URL and the views use the model's name (<code>/customers</code>).</td></tr>
+<tr><td>A key other than <code>id</code></td><td><code>$primaryKey</code>; a text key that the database does not number
+gets <code>$incrementing = false</code>, <code>$keyType = 'string'</code> and is a unique field of the form.</td></tr>
+<tr><td>No primary key but an identity column</td><td>The identity column is used as the key.</td></tr>
+<tr><td>No created_at / updated_at</td><td><code>$timestamps = false</code>; the list shows the newest key first.</td></tr>
+<tr><td>deleted_at</td><td>The model uses <code>SoftDeletes</code>.</td></tr>
+<tr><td>Column sizes, NULL, defaults, unique keys</td><td>The rules: <code>max:80</code>, required or nullable,
+<code>unique</code>; defaults like <code>((0))</code> or <code>'draft'::character varying</code> are read.</td></tr>
+<tr><td>Foreign keys</td><td><code>belongsTo</code> with the right columns, a select in the form, <code>exists:</code>
+rules, <code>hasMany</code> on the other model.</td></tr>
+<tr><td>Binary columns, names with spaces</td><td>Left out of the form (the preview says which).</td></tr>
+</table>
+<p>No migration is written (the table exists) and <b>no tests</b>: Laravel's usual tests rebuild the database from the
+migrations, which would empty a real database. In the chat: <i>/expert pages for the table tblCustomers</i> works
+once the structure was read.</p>
+
+<h2><a name="laraveleditor">Laravel names in the editor</a></h2>
+<p>In PHP and Blade files of a Laravel project the code completion (<code>Ctrl+Space</code>, and by itself after the
+quote) knows the names Laravel uses as strings. Ctrl+click on one opens what it names. No AI.</p>
+<table>
+<tr><th>Where</th><th>Completion</th><th>Ctrl+click opens</th></tr>
+<tr><td><code>route('</code>, <code>to_route('</code>, <code>-&gt;route('</code></td><td>Route names (with method, URL and
+controller)</td><td>The controller method (the tooltip also shows the route's line)</td></tr>
+<tr><td><code>view('</code>, <code>@include('</code>, <code>@extends('</code></td><td>View names</td><td>The Blade file</td></tr>
+<tr><td><code>config('</code></td><td>Config keys (<code>billing.tax.rate</code>)</td><td>The key's line in config/</td></tr>
+<tr><td><code>__('</code>, <code>@lang('</code>, <code>trans('</code></td><td>Translation keys (PHP and JSON files)</td><td>The key's line</td></tr>
+<tr><td><code>&lt;x-</code></td><td>Blade components</td><td>The component</td></tr>
+<tr><td><code>env('</code></td><td>The names in .env</td><td>-</td></tr>
+<tr><td><code>Invoice::where('</code>, <code>-&gt;orderBy('</code>, <code>$request-&gt;input('</code>, <code>old('</code>,
+<code>name="</code></td><td>Table columns (of that model when the code names it)</td><td>-</td></tr>
+<tr><td>Validation rules (<code>'required|</code>)</td><td>Laravel's rules</td><td>-</td></tr>
+</table>
+<p>A name that does not exist is underlined on Ctrl+hover too and its tooltip says so. <b>Laravel Expert: Find Wrong
+Route and View Names</b> lists every route and view name the code uses that the project does not have, and fixes the
+ones with one close match (each file is a diff to accept). Turn it off in Settings (Laravel names in the editor).</p>
+
+<h2><a name="errorfix">Fixing errors without an AI</a></h2>
+<p><b>Fix the Last Laravel Error</b> (Tools &gt; AI Brain) first gives the error to the error fixer, which knows the
+usual Laravel errors and fixes them without an AI (nothing is sent anywhere). Errors it does not know go to the AI as
+before. In the chat, <i>/expert fix the last error</i> or a pasted error message do the same.</p>
+<table>
+<tr><th>Error</th><th>Fix</th></tr>
+<tr><td>Add [x] to fillable property ...</td><td>Adds the column to the model's <code>$fillable</code> (or creates the list).</td></tr>
+<tr><td>Route [x] not defined / View [x] not found / component</td><td>Uses the closest existing name in the file of
+the error (when one name is clearly the closest).</td></tr>
+<tr><td>Unknown column (MySQL, SQL Server, PostgreSQL, SQLite)</td><td>A typo: the right column; otherwise a migration
+that adds it.</td></tr>
+<tr><td>Table not found</td><td>Run php artisan migrate (when a migration creates it), or the model's
+<code>$table</code>.</td></tr>
+<tr><td>Column cannot be null</td><td>Adds it to <code>$fillable</code> when the model leaves it out.</td></tr>
+<tr><td>Class not found / Target class does not exist</td><td>The <code>use</code> line of the project's class.</td></tr>
+<tr><td>Undefined relationship / method</td><td>The closest relation or method.</td></tr>
+<tr><td>Attempt to read property on null</td><td><code>?-&gt;</code> on the line of the error.</td></tr>
+<tr><td>419 / CSRF token mismatch</td><td><code>@csrf</code> in the POST forms that miss it.</td></tr>
+<tr><td>Undefined variable in a view</td><td>Says which controller method opens the view.</td></tr>
+<tr><td>No APP_KEY / Vite manifest not found</td><td>The command to run (key:generate, npm run build).</td></tr>
+</table>
+
+<h2><a name="docs">Laravel docs (offline)</a></h2>
+<p>Tools &gt; AI Brain &gt; <b>Laravel Docs (offline)...</b> downloads the official documentation of a Laravel version
+once (about 3 MB from github.com/laravel/docs, MIT license) and searches it on this PC; the editor's selection is the
+first search. Once downloaded, the offline model and the experts also get the best section for each question, so their
+answers match your version. In the chat: <i>/docs eager loading</i>. The pages are kept in the plugin's folder (see
+Files and folders).</p>
+
+<h2><a name="generators">More generators</a></h2>
+<p>Tools &gt; AI Brain &gt; <b>Laravel Expert: More Generators...</b> (or ask in the chat). No AI; every file is a diff to
+accept and Undo takes it back.</p>
+<table>
+<tr><th>Make</th><th>Ask</th><th>What it writes</th></tr>
+<tr><td>Relationship</td><td><i>/expert Invoice belongs to Customer</i>, <i>Customer has many invoices</i></td><td>The foreign
+key column (optional, so the rows that exist keep working), <code>belongsTo</code>, <code>hasMany</code>, rules and the select
+of the form.</td></tr>
+<tr><td>Search, filters, sorting, CSV export</td><td><i>/expert search, filters and export for Invoice</i></td><td>Scopes
+<code>search()</code>, <code>filter()</code> and <code>sort()</code> in the model, index() uses them (and keeps the query in the
+pages' links), an <code>export()</code> method and route, the search box, filters and sortable headers in the list.</td></tr>
+<tr><td>Policy and permissions</td><td><i>/expert policy for Invoice</i></td><td>App\Policies\InvoicePolicy; with
+spatie/laravel-permission: permissions (view/create/edit/delete) and a seeder that gives them to the admin role;
+without it: the owner of the row (user_id) may change it. The controller asks the policy before each action.</td></tr>
+<tr><td>Factory and seeder</td><td><i>/expert factory and seeder for Invoice</i></td><td>The factory from the table's columns,
+<code>HasFactory</code> in the model, a seeder with 20 rows, called by DatabaseSeeder.</td></tr>
+<tr><td>Feature tests</td><td><i>/expert feature tests for Invoice</i></td><td>Tests for each named route of the controller,
+and one for the required fields of its validation.</td></tr>
+</table>
+
+<h2><a name="aicomplete">Inline completion (local model)</a></h2>
+<p>In a PHP or Blade file press <b>Alt+\</b> (or right-click &gt; AI Brain &gt; <b>Complete Here</b>): the completion list
+shows one suggestion of the small local model, Qwen2.5 Coder 1.5B, for the place of the cursor: the rest of the line,
+or a few lines at the start of an empty line. <b>Enter</b> puts it in, <b>Esc</b> closes it. It takes one to four seconds
+on a normal PC and nothing leaves it. With the built-in runner it uses the 1.5B model when it is installed (it runs next
+to the chat's model); with Ollama get it once: <code>ollama pull qwen2.5-coder:1.5b</code>.</p>
+
+<h2><a name="speed">Faster local answers</a></h2>
+<ul>
+<li><b>The model stays loaded</b> for 15 minutes after an answer (Settings: Keep the offline model loaded), and the
+prompt starts with the code, which changes least: Ollama and the built-in runner reuse what they already read, so a
+second question about the same code starts writing much sooner.</li>
+<li><b>A project index</b>: when a question names no file, the offline model gets the files that fit it best from an
+index of the project's words, which reads only the files that changed since the last question.</li>
+<li><b>Only the tests that matter</b>: after the experts change files, <b>Run the tests</b> runs the test files that use
+them (the model, controller, request, view folder); a change to routes, config, migrations or composer runs them all.
+<b>Run all the tests</b> is under the result.</li>
+</ul>
+
+<!-- ===================================================================== -->
+<h2><a name="knowledge">Knowledge cards</a></h2>
+<p>The plugin has 57 Laravel knowledge cards: migrations, models, Form Requests, controllers, routes, Blade, tests,
+factories, enums, policies, queues, events, APIs with Sanctum, uploads, caching, security, deployment, and what is
+different in Laravel 10, 11, 12 and 13 with the upgrade steps. The cards that fit a question go with it to the model
+(the guided agent and the offline model); only the cards for the project's Laravel version are used.</p>
+<p><b>Your own cards</b>: put <code>.md</code> files in <code>.jrbrain/knowledge/</code> of the project. They are used before
+the plugin's cards. One card per heading:</p>
+<pre>## Our invoice rules | tags: invoice, total, tax | versions: 11+
+Totals are calculated in App\Services\InvoiceTotals, never in controllers.
+Taxes come from config('billing.tax_rate').</pre>
+<p><code>tags</code> are the words that select the card. <code>versions</code> is optional: <code>10</code>, <code>10-12</code> or
+<code>11+</code>.</p>
+
+<!-- ===================================================================== -->
+<h2><a name="privacy">Privacy filter</a></h2>
+<p>On by default for every provider except a local one (local Ollama with a local model, or an OpenAI-compatible
+server on this PC or the LAN). It can be on for all providers, or off (Settings &gt; <b>Privacy filter</b>).</p>
+<ul>
+<li>Before anything is sent, private values become placeholders such as <code>__EMAIL_1__</code>: e-mail addresses,
+phone numbers, SSNs, card numbers, Medicare ids, public IP addresses, API keys, tokens and passwords, the values of
+personal and health fields, and your own <b>private words</b> (Settings, and per project
+<code>.jrbrain/private-words.txt</code>, one per line).</li>
+<li>Files that hold data cannot be read by the AI: <code>.env</code>, CSV/Excel, SQL dumps, logs, SQLite, PDFs, X12/HL7,
+keys, and anything in <code>storage/</code>, <code>logs/</code>, <code>backups/</code>, <code>dumps/</code>.</li>
+<li>The placeholders are put back on this PC, in the answer and in what the AI writes, so your project keeps the real
+values. The chat says how many values were replaced.</li>
+</ul>
+<p class="warn">It is pattern based: it lowers the risk, it is not a guarantee. A name in free text is only caught when
+it is in your private words.</p>
+
+<!-- ===================================================================== -->
+<h2><a name="forms">Forms from PDF and Word documents</a></h2>
+<p>Tools &gt; AI Brain &gt; <b>Form from PDF/DOCX...</b> turns a paper form (<code>.pdf</code> or <code>.docx</code>) into a web
+form in a Laravel project.</p>
+<ol>
+<li>The plugin reads the document: fillable PDF fields, Word form fields and content controls, blank lines
+(<code>Name: ______</code>), check boxes, headings and tables (a table with empty rows becomes a repeating group).</li>
+<li>It drafts a form JSON; the AI (optional) refines it: types, required fields, "if yes, explain" conditions,
+repeating groups, sections.</li>
+<li>The JSON is saved as <code>resources/forms/&lt;id&gt;.json</code> and opened for you to check.</li>
+<li><b>Create the form pages in Laravel</b> (once per project) installs a small runtime: controller, views, plain
+JavaScript, validation from the same JSON, a <code>form_submissions</code> table (answers encrypted with
+<code>APP_KEY</code>), and pages that list the answers. Its look follows the project.</li>
+<li><b>Run php artisan migrate</b>, then open <code>/forms/&lt;id&gt;</code>.</li>
+</ol>
+<p><b>Layout</b>: "Same as the document" (the default) makes the web form look like the paper one; "Web form" lays the
+fields out in sections for any screen.</p>
+<p><b>Customize a Form...</b> (Tools &gt; AI Brain, or the link under a new form): write what you want ("make the e-mail
+required", "add a section Vehicle with the plate and a photo"); you see the list of changes and accept or reject them.
+It works offline with the 7B too; ask for one or two things at a time.</p>
+<p class="dim">Scanned PDFs (images only) have no text to read; OCR is not included.</p>
+
+<!-- ===================================================================== -->
+<h2><a name="settings">Settings</a></h2>
+<p>Tools &gt; Options &gt; Advanced &gt; AI Brain (or <b>Settings</b> in the chat).</p>
+<table>
+<tr><th>Setting</th><th>What it does</th></tr>
+<tr><td>AI Providers</td><td>The provider, address, model and key of the chat.</td></tr>
+<tr><td>Max tool steps per message</td><td>How many steps the agent may take for one message.</td></tr>
+<tr><td>Temperature (lower = more exact)</td><td>Lower values give more predictable answers.</td></tr>
+<tr><td>Max answer tokens (Claude)</td><td>The longest answer Claude may write.</td></tr>
+<tr><td>Context of local Ollama models (tokens)</td><td>How much text a local model reads at once.</td></tr>
+<tr><td>Let the model think before it answers</td><td>Better answers from Ollama models that think, a little slower.</td></tr>
+<tr><td>Show the model's thinking in the chat</td><td>Shows or hides the thinking.</td></tr>
+<tr><td>Save a git checkpoint</td><td>A git stash entry before the first change of a message.</td></tr>
+<tr><td>Save chats per project</td><td>Keeps the chats in the NetBeans user folder (Chats... reopens them).</td></tr>
+<tr><td>Laravel: give the AI the table columns...</td><td>Sends the columns from the migrations and the .env names.</td></tr>
+<tr><td>Laravel: also php artisan route:list</td><td>Adds the routes (it starts the application, so it is off by
+default).</td></tr>
+<tr><td>Privacy filter / Private words</td><td>See <a href="#privacy">Privacy filter</a>.</td></tr>
+<tr><td>When that happens / Run it with / Model / Ollama address</td><td>The offline model: see <a href="#offline">Working
+offline</a>.</td></tr>
+<tr><td>Model for Laravel tasks / If it fails, continue with</td><td>See <a href="#task">Laravel task mode</a>.</td></tr>
+</table>
+
+<!-- ===================================================================== -->
+<h2><a name="reference">Quick reference</a></h2>
+<table>
+<tr><th>Action</th><th>How</th></tr>
+<tr><td>Open the chat</td><td><code>Ctrl+Alt+Shift+B</code>, Window &gt; AI Brain, or Tools &gt; AI Brain</td></tr>
+<tr><td>Send / new line</td><td>Enter / Shift+Enter</td></tr>
+<tr><td>Stop the AI</td><td>The <b>Stop</b> button (the Send button while it works)</td></tr>
+<tr><td>Laravel experts</td><td><code>/expert crud for ...</code>, <code>/expert add a field ... to ...</code>, <code>/expert review
+the project</code>, <code>/expert improve this file</code>, <code>/expert upgrade</code></td></tr>
+<tr><td>Duplicate a page / form</td><td>Right-click &gt; AI Brain &gt; Duplicate this Page / Form... (or ask <i>duplicate this form</i>)</td></tr>
+<tr><td>Duplicate a tab</td><td>Right-click &gt; AI Brain &gt; Duplicate a Tab... (or ask <i>duplicate a tab</i>)</td></tr>
+<tr><td>Laravel names</td><td><code>Ctrl+Space</code> in <code>route('</code>, <code>view('</code>, <code>config('</code> ...; Ctrl+click opens them</td></tr>
+<tr><td>Local suggestion</td><td><code>Alt+\</code> in the editor</td></tr>
+<tr><td>Pages for a database table</td><td>Tools &gt; AI Brain &gt; Laravel Expert: Generate from a Database Table...</td></tr>
+<tr><td>Fix the last error</td><td>Tools &gt; AI Brain &gt; Fix the Last Laravel Error (no AI when the fixer knows it)</td></tr>
+<tr><td>Laravel docs</td><td>Tools &gt; AI Brain &gt; Laravel Docs (offline), or <code>/docs ...</code> in the chat</td></tr>
+<tr><td>More generators</td><td><code>/expert Invoice belongs to Customer</code>, <code>/expert policy for Invoice</code>, <code>/expert
+search, filters and export for Invoice</code>, <code>/expert factory and seeder for Invoice</code>, <code>/expert feature tests
+for Invoice</code></td></tr>
+<tr><td>Undo an answer</td><td><b>Undo these changes</b> under it</td></tr>
+<tr><td>Reopen a chat</td><td><b>Chats...</b></td></tr>
+<tr><td>Help / About</td><td>Tools &gt; AI Brain &gt; Help, About</td></tr>
+</table>
+
+<!-- ===================================================================== -->
+<h2><a name="trouble">Troubleshooting</a></h2>
+<table>
+<tr><th>What you see</th><th>What to do</th></tr>
+<tr><td>"Choose a project first"</td><td>Open a project in NetBeans and pick it in the list at the top of the chat.</td></tr>
+<tr><td>401 / "key" errors</td><td>AI Providers: check where the key comes from, then Test connection.</td></tr>
+<tr><td>The provider does not answer</td><td>Check the internet; with Settings &gt; When that happens = Ask me or Automatic
+the chat offers the offline model.</td></tr>
+<tr><td>"The offline model ... is not installed"</td><td>Settings: Install (built-in runner) or <code>ollama pull
+qwen2.5-coder:7b</code>.</td></tr>
+<tr><td>The offline model only describes the change</td><td>Choose Agent mode, name the file, ask for one change.</td></tr>
+<tr><td>"... is too long for the offline model"</td><td>Select the part of the file to change.</td></tr>
+<tr><td>The Laravel expert says the table does not exist</td><td>Use the table name from the list it shows (for
+example "to inventories", not "to products").</td></tr>
+<tr><td>Generate from a table: "The database could not be read"</td><td>Check that <code>php artisan migrate:status</code>
+works in the project (PHP on the PATH with the database driver, the .env settings), or set the PHP command in
+Settings.</td></tr>
+<tr><td>No Laravel names in the completion</td><td>The file must be inside a Laravel project (a folder with
+<code>artisan</code> and <code>app/</code>), and Settings: Laravel names in the editor on.</td></tr>
+<tr><td>Alt+\ says the model is missing</td><td>Built-in runner: install Qwen2.5 Coder 1.5B in Settings; Ollama:
+<code>ollama pull qwen2.5-coder:1.5b</code>.</td></tr>
+<tr><td>"The Laravel experts do not handle this request"</td><td>They know CRUD, new fields, review, automatic fixes
+and versions; ask without <code>/expert</code> for anything else.</td></tr>
+<tr><td>A change was not what you wanted</td><td>Undo these changes under the answer (or reject the diff).</td></tr>
+<tr><td>New pages show no styles</td><td>Run <code>npm install</code> and <code>npm run dev</code> (or <code>npm run build</code>).</td></tr>
+<tr><td>Error 419 (Page Expired) on a form</td><td>The form needs <code>@csrf</code>; <i>/expert review this file</i> finds
+it.</td></tr>
+</table>
+
+<!-- ===================================================================== -->
+<h2><a name="files">Files and folders it uses</a></h2>
+<table>
+<tr><th>Where</th><th>What</th></tr>
+<tr><td><code>JRBRAIN.md</code> (project)</td><td>Your rules for the AI; REMEMBER notes are added here.</td></tr>
+<tr><td><code>.jrbrain/knowledge/*.md</code> (project)</td><td>Your knowledge cards.</td></tr>
+<tr><td><code>.jrbrain/private-words.txt</code> (project)</td><td>Words the privacy filter always hides.</td></tr>
+<tr><td><code>resources/forms/*.json</code> (project)</td><td>Forms made from documents.</td></tr>
+<tr><td>NetBeans user folder <code>var/jrnetbeansaibrain/chats</code></td><td>Saved chats.</td></tr>
+<tr><td><code>%LOCALAPPDATA%\JRNetbeansAIBrain</code></td><td>The built-in runner and its models (delete the folders to
+free the space); <code>docs\13.x</code> ... the downloaded Laravel documentation.</td></tr>
+<tr><td>NetBeans user folder <code>var/jrnetbeansaibrain/schema</code></td><td>The database structures read by
+Generate from a Database Table (tables and columns only; no data, no passwords).</td></tr>
+</table>
+
+<!-- ===================================================================== -->
+<h2><a name="about">About</a></h2>
+<p><b>JR NetBeans AI Brain</b> @VERSION@. Developed by <b>Jose Rodriguez Arroyo</b> -
+<a href="https://microrepair.net">https://microrepair.net</a>. Project:
+<a href="https://github.com/jorodriguezpr/JRNetbeansAIBrain">https://github.com/jorodriguezpr/JRNetbeansAIBrain</a>.</p>
+<p>Copyright 2026 Jose Rodriguez Arroyo. Licensed under the Apache License, Version 2.0. Tools &gt; AI Brain &gt;
+<b>About</b> shows the versions and the third-party software.</p>
+
+</body>
+</html>

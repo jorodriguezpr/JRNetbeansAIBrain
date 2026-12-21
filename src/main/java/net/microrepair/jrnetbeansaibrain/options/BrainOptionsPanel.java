@@ -24,6 +24,7 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.util.prefs.Preferences;
 import javax.swing.BorderFactory;
+import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JScrollPane;
@@ -32,8 +33,11 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
+import javax.swing.JTextField;
 import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingUtilities;
 import net.microrepair.jrnetbeansaibrain.Settings;
+import net.microrepair.jrnetbeansaibrain.core.LocalRunner;
 import net.microrepair.jrnetbeansaibrain.ui.ProvidersPanel;
 
 /** Tools &gt; Options &gt; Advanced &gt; AI Brain: the AI providers and the general limits. */
@@ -59,6 +63,33 @@ final class BrainOptionsPanel extends JPanel {
     private final JCheckBox laravelRoutes = new JCheckBox("Laravel: also php artisan route:list (starts the application;"
             + " off by default)");
 
+    // 0.8.0
+    private final JCheckBox laravelEditor = new JCheckBox("Laravel names in the editor: complete route, view, config, "
+            + "translation and column names, Ctrl+click opens them");
+    private final JCheckBox aiCompletion = new JCheckBox("Alt+\\ in the editor: one suggestion of the small local model "
+            + "at the cursor");
+    private final JTextField completionModel = new JTextField(20);
+    private final JSpinner keepMinutes = new JSpinner(new SpinnerNumberModel(15, 1, 240, 1));
+    private final JTextField phpCommand = new JTextField(20);
+    private final JTextField taskModel = new JTextField(20);
+    private final JTextField taskFallback = new JTextField(20);
+    private final JSpinner localContext = new JSpinner(new SpinnerNumberModel(16384, 4096, 262144, 4096));
+    private static final String[] OFFLINE_LABELS = {
+        "Ask me (offer the local model)", "Automatic (switch by itself)", "Off"};
+    private static final String[] OFFLINE_VALUES = {Settings.OFFLINE_ASK, Settings.OFFLINE_AUTO, Settings.OFFLINE_OFF};
+    private final JComboBox<String> offline = new JComboBox<>(OFFLINE_LABELS);
+    private final JComboBox<String> offlineModel = new JComboBox<>();
+    private final JTextField offlineUrl = new JTextField(28);
+    private final JButton offlineCheck = new JButton("Check");
+    private final JLabel offlineStatus = new JLabel(" ");
+    private final JComboBox<String> engine = new JComboBox<>(new String[] {
+        "Built-in runner (no Ollama needed)", "Ollama"});
+    private final JComboBox<LocalRunner.Model> builtinModel = new JComboBox<>(LocalRunner.Model.values());
+    private final JButton install = new JButton("Install");
+    private final JLabel installStatus = new JLabel(" ");
+    private final JPanel engineCards = new JPanel(new java.awt.CardLayout());
+    private final javax.swing.Timer installTimer = new javax.swing.Timer(500, e -> showInstall());
+
     BrainOptionsPanel() {
         super(new BorderLayout(0, 10));
         add(providers, BorderLayout.CENTER);
@@ -69,7 +100,52 @@ final class BrainOptionsPanel extends JPanel {
         y = full(general, y, showThinking);
         y = row(general, y, "Max tool steps per message:", maxSteps);
         y = row(general, y, "Temperature (lower = more exact):", temperature);
-        row(general, y, "Max answer tokens (Claude):", maxTokens);
+        y = row(general, y, "Max answer tokens (Claude):", maxTokens);
+        localContext.setToolTipText("<html>How much a model in your local Ollama can read at once when you use it as the "
+                + "provider.<br>More needs more memory. Cloud models and the offline model do not use this.</html>");
+        y = row(general, y, "Context of local Ollama models (tokens):", localContext);
+        taskModel.setToolTipText("<html>Model for the <b>Laravel task</b> mode (guided agent), on the chat's provider."
+                + "<br>Empty = gpt-oss:20b on Ollama Cloud (small and fast), or the chat's model with other providers."
+                + "<br>When offline, the offline model is used.</html>");
+        y = row(general, y, "Model for Laravel tasks (empty = automatic):", taskModel);
+        taskFallback.setToolTipText("<html>Used for the rest of a Laravel task when the first model fails (does not answer, "
+                + "cannot write a usable plan, or gets a file wrong twice).<br>Empty = glm-5.3-flash on Ollama Cloud. "
+                + "Write - for none.</html>");
+        row(general, y, "If it fails, continue with (empty = automatic):", taskFallback);
+
+        JPanel off = new JPanel(new GridBagLayout());
+        off.setBorder(BorderFactory.createTitledBorder("Offline model (when the AI provider cannot be reached)"));
+        int oy = 0;
+        oy = row(off, oy, "When that happens:", offline);
+        offlineModel.setEditable(true);
+        offlineModel.setPrototypeDisplayValue("qwen2.5-coder:7b-instruct-q4");
+        JPanel om = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        om.add(offlineModel);
+        om.add(javax.swing.Box.createHorizontalStrut(6));
+        om.add(offlineCheck);
+        JPanel ol = new JPanel(new GridBagLayout());
+        row(ol, 0, "Model:", om);
+        row(ol, 1, "Ollama address:", offlineUrl);
+        full(ol, 2, offlineStatus);
+        JPanel bi = new JPanel(new GridBagLayout());
+        row(bi, 0, "Model:", builtinModel);
+        JPanel ib = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        ib.add(install);
+        ib.add(javax.swing.Box.createHorizontalStrut(8));
+        ib.add(installStatus);
+        full(bi, 1, ib);
+        install.setToolTipText("<html>Downloads the model and a small program (llama.cpp, 27 MB) once, to<br>"
+                + Settings.runner().folder() + "</html>");
+        install.addActionListener(e -> install());
+        builtinModel.addActionListener(e -> showInstall());
+        engineCards.add(bi, "builtin");
+        engineCards.add(ol, "ollama");
+        engine.addActionListener(e -> showEngine());
+        oy = row(off, oy, "Run it with:", engine);
+        oy = full(off, oy, engineCards);
+        offlineCheck.addActionListener(e -> checkOffline());
+        full(off, oy, new JLabel("<html><i>It answers from the code in the editor and the files you name, and proposes "
+                + "changes you accept one by one.<br>It runs no commands. Nothing goes to the internet.</i></html>"));
 
         JPanel priv = new JPanel(new GridBagLayout());
         priv.setBorder(BorderFactory.createTitledBorder("Privacy filter (only code goes out)"));
@@ -94,8 +170,27 @@ final class BrainOptionsPanel extends JPanel {
         wy = full(work, wy, laravelFacts);
         full(work, wy, laravelRoutes);
 
+        JPanel lar = new JPanel(new GridBagLayout());
+        lar.setBorder(BorderFactory.createTitledBorder("Laravel editor help and local speed"));
+        int ly = 0;
+        ly = full(lar, ly, laravelEditor);
+        ly = full(lar, ly, aiCompletion);
+        completionModel.setToolTipText("The Ollama model of Alt+\\ (the built-in runner uses Qwen2.5 Coder 1.5B). "
+                + "Get it with: ollama pull qwen2.5-coder:1.5b");
+        ly = row(lar, ly, "Ollama model of Alt+\\ (empty = qwen2.5-coder:1.5b):", completionModel);
+        keepMinutes.setToolTipText("The next question starts at once and reuses what the model already read. Uses the "
+                + "model's memory meanwhile.");
+        ly = row(lar, ly, "Keep the offline model loaded (minutes):", keepMinutes);
+        phpCommand.setToolTipText("Used by Generate from a Database Table (it reads only the structure, with the "
+                + "project's own settings). Empty = php on the PATH.");
+        ly = row(lar, ly, "PHP command (empty = php):", phpCommand);
+        full(lar, ly, new JLabel("<html><i>The Laravel docs for offline answers: Tools &gt; AI Brain &gt; Laravel Docs "
+                + "(offline) &gt; Download (about 3 MB, once per Laravel version).</i></html>"));
+
         JPanel south = new JPanel();
         south.setLayout(new javax.swing.BoxLayout(south, javax.swing.BoxLayout.Y_AXIS));
+        south.add(off);
+        south.add(lar);
         south.add(general);
         south.add(priv);
         south.add(work);
@@ -130,7 +225,100 @@ final class BrainOptionsPanel extends JPanel {
         return y + 1;
     }
 
+    private static String text(JComboBox<String> c) {
+        Object o = c.isEditable() ? c.getEditor().getItem() : c.getSelectedItem();
+        return o == null ? "" : o.toString().trim();
+    }
+
+    private void showEngine() {
+        ((java.awt.CardLayout) engineCards.getLayout()).show(engineCards, engine.getSelectedIndex() == 0 ? "builtin"
+                : "ollama");
+    }
+
+    private void install() {
+        LocalRunner r = Settings.runner();
+        if (r.installing()) {
+            r.cancelInstall();
+            return;
+        }
+        LocalRunner.Model m = (LocalRunner.Model) builtinModel.getSelectedItem();
+        new Thread(() -> {
+            try {
+                r.install(m);
+                Settings.prefs().put("builtinModel", m.name());
+                Settings.prefs().put("offlineEngine", Settings.ENGINE_BUILTIN);
+            } catch (java.io.IOException ex) {
+                // the reason is in the runner's status
+            }
+        }, "JRNetbeansAIBrain-runner-install").start();
+        installStatus.setText("Starting ...");
+        installTimer.start();
+    }
+
+    /** The install button and its message; the install goes on when this page is closed. */
+    private void showInstall() {
+        LocalRunner r = Settings.runner();
+        LocalRunner.Model m = (LocalRunner.Model) builtinModel.getSelectedItem();
+        boolean there = r.installed(m);
+        if (r.installing()) {
+            install.setText("Stop");
+            install.setEnabled(true);
+            builtinModel.setEnabled(false);
+            installStatus.setText(r.status());
+            installTimer.start();
+            return;
+        }
+        installTimer.stop();
+        builtinModel.setEnabled(true);
+        install.setText(there ? "Installed" : "Install");
+        install.setEnabled(!there && LocalRunner.supported());
+        installStatus.setText(there ? "Ready." : !LocalRunner.supported() ? "Only for 64-bit Windows. Use Ollama here."
+                : r.status().startsWith("Ready") || r.status().isEmpty() ? "Not installed yet. Needs internet once."
+                : r.status());
+    }
+
+    /** List the models that run on this PC and say whether the chosen one is there. */
+    private void checkOffline() {
+        String model = text(offlineModel);
+        String url = offlineUrl.getText().trim();
+        offlineCheck.setEnabled(false);
+        offlineStatus.setText("Checking ...");
+        new Thread(() -> {
+            java.util.List<String> found = new java.util.ArrayList<>();
+            String msg;
+            try {
+                found = Settings.offlineClient(url.isEmpty() ? Settings.offlineUrl() : url, model).listLocalModels();
+                boolean ok = found.contains(model) || found.contains(model + ":latest");
+                msg = found.isEmpty() ? "Ollama runs, but has no local chat model. Run: ollama pull qwen2.5-coder:7b"
+                        : ok ? "Ready: " + model + " is installed."
+                        : "Not installed: " + model + ". Choose one of the list, or run: ollama pull " + model;
+            } catch (java.io.IOException | RuntimeException ex) {
+                msg = "Ollama does not answer: " + ex.getMessage();
+            }
+            final java.util.List<String> list = found;
+            final String m = msg;
+            SwingUtilities.invokeLater(() -> {
+                offlineModel.removeAllItems();
+                list.forEach(offlineModel::addItem);
+                offlineModel.getEditor().setItem(model);
+                offlineStatus.setText(m);
+                offlineCheck.setEnabled(true);
+            });
+        }, "JRNetbeansAIBrain-offline-check").start();
+    }
+
     void load() {
+        localContext.setValue(Settings.localContextTokens());
+        taskModel.setText(Settings.prefs().get("taskModel", ""));
+        taskFallback.setText(Settings.prefs().get("taskFallback", ""));
+        offline.setSelectedIndex(Math.max(0, java.util.Arrays.asList(OFFLINE_VALUES).indexOf(Settings.offlineMode())));
+        offlineModel.getEditor().setItem(Settings.offlineOllamaModel());
+        engine.setSelectedIndex(Settings.offlineBuiltin() ? 0 : 1);
+        builtinModel.setSelectedItem(Settings.builtinModel());
+        showEngine();
+        showInstall();
+        offlineUrl.setText(Settings.offlineUrl());
+        offlineStatus.setText(" ");
         providers.load();
         think.setSelected(Settings.think());
         showThinking.setSelected(Settings.showThinking());
@@ -148,11 +336,24 @@ final class BrainOptionsPanel extends JPanel {
         saveChats.setSelected(Settings.saveChats());
         laravelFacts.setSelected(Settings.laravelFacts());
         laravelRoutes.setSelected(Settings.laravelRoutes());
+        laravelEditor.setSelected(Settings.laravelEditor());
+        aiCompletion.setSelected(Settings.aiCompletion());
+        completionModel.setText(Settings.prefs().get("completionModel", ""));
+        keepMinutes.setValue(Settings.offlineKeepMinutes());
+        phpCommand.setText(Settings.prefs().get("phpCommand", ""));
     }
 
     void store() {
         providers.store();
         Preferences p = Settings.prefs();
+        p.putInt("localContextTokens", (Integer) localContext.getValue());
+        p.put("taskModel", taskModel.getText().trim());
+        p.put("taskFallback", taskFallback.getText().trim());
+        p.put("offlineMode", OFFLINE_VALUES[Math.max(0, offline.getSelectedIndex())]);
+        p.put("offlineModel", text(offlineModel));
+        p.put("offlineEngine", engine.getSelectedIndex() == 0 ? Settings.ENGINE_BUILTIN : Settings.ENGINE_OLLAMA);
+        p.put("builtinModel", ((LocalRunner.Model) builtinModel.getSelectedItem()).name());
+        p.put("offlineUrl", offlineUrl.getText().trim());
         p.putBoolean("think", think.isSelected());
         p.putBoolean("showThinking", showThinking.isSelected());
         p.putInt("maxSteps", (Integer) maxSteps.getValue());
@@ -164,5 +365,10 @@ final class BrainOptionsPanel extends JPanel {
         p.putBoolean("saveChats", saveChats.isSelected());
         p.putBoolean("laravelFacts", laravelFacts.isSelected());
         p.putBoolean("laravelRoutes", laravelRoutes.isSelected());
+        p.putBoolean("laravelEditor", laravelEditor.isSelected());
+        p.putBoolean("aiCompletion", aiCompletion.isSelected());
+        p.put("completionModel", completionModel.getText().trim());
+        p.putInt("offlineKeepMinutes", (Integer) keepMinutes.getValue());
+        p.put("phpCommand", phpCommand.getText().trim());
     }
 }

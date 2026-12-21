@@ -195,7 +195,7 @@ public final class DocumentLayout {
     private static final Set<String> TEXTLIKE = Set.of("text", "textarea", "email", "tel", "number", "date", "time",
             "signature");
 
-    private static boolean compatible(String from, String to) {
+    static boolean compatible(String from, String to) {
         return from.equals(to) || TEXTLIKE.contains(from) && TEXTLIKE.contains(to)
                 || Set.of("radio", "checkboxes").contains(from) && Set.of("radio", "checkboxes").contains(to);
     }

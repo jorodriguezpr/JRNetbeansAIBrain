@@ -220,7 +220,19 @@ public final class Agent {
                 final StreamRestorer showThink = new StreamRestorer(priv ? vault : null);
                 // Claude needs the tool list whenever the history holds tool calls; its last-step calls are ignored.
                 boolean sendTools = !last || client instanceof AnthropicClient;
-                ChatClient.Reply r = client.chat(withSystem(priv), sendTools ? tools.definitions() : null,
+                List<Map<String, Object>> defs = sendTools ? tools.definitions() : null;
+                List<Map<String, Object>> request = withSystem(priv);
+                int context = client.contextTokens();
+                if (context > 0) {
+                    // about 3 characters per token of code; keep a quarter (at most 4096 tokens) for the answer
+                    long room = (context - Math.min(4096, context / 4)) * 3L - (defs == null ? 0 : Json.write(defs).length());
+                    if (fit(request, room) && !fitNotice) {
+                        fitNotice = true;
+                        l.notice("This conversation is longer than the local model can read (" + context + " tokens); "
+                                + "older parts are left out of what it gets.");
+                    }
+                }
+                ChatClient.Reply r = client.chat(request, defs,
                         new ChatClient.Stream() {
                             @Override
                             public void thinking(String t) {
@@ -525,6 +537,69 @@ public final class Agent {
             pending.setLength(0);
             return vault == null ? out : PrivacyGuard.restore(out, vault);
         }
+    }
+
+    private boolean fitNotice;
+
+    private static long size(List<Map<String, Object>> list) {
+        long n = 0;
+        for (Map<String, Object> m : list) {
+            n += Json.str(m, "content", "").length() + (m.get("tool_calls") == null ? 0
+                    : Json.write(m.get("tool_calls")).length());
+        }
+        return n;
+    }
+
+    /**
+     * Make a request (system message first) at most {@code room} characters long: old tool results go first, then
+     * whole old questions, then the end of long results of the current question. The messages are copied, so the
+     * history stays complete for a provider with a larger context. Returns true when something was left out.
+     */
+    static boolean fit(List<Map<String, Object>> list, long room) {
+        long total = size(list);
+        if (total <= room) {
+            return false;
+        }
+        int lastUser = 0;
+        for (int k = 1; k < list.size(); k++) {
+            if ("user".equals(list.get(k).get("role"))) {
+                lastUser = k;
+            }
+        }
+        for (int k = 1; k < list.size() - 1 && total > room; k++) {
+            if (k < lastUser || k < list.size() - 4) {
+                total -= shorten(list, k, 0);
+            }
+        }
+        while (total > room && lastUser > 1) {
+            // the oldest question with its answer and tool calls: a tool result never stays without its call
+            do {
+                list.remove(1);
+                lastUser--;
+            } while (lastUser > 1 && !"user".equals(list.get(1).get("role")));
+            total = size(list);
+        }
+        for (int max : new int[] {8000, 4000, 1500}) {
+            for (int k = 1; k < list.size() && total > room; k++) {
+                total -= shorten(list, k, max);
+            }
+        }
+        return true;
+    }
+
+    /** Cut a tool result to {@code max} characters (0 = only a note) in a copy; returns the characters saved. */
+    private static int shorten(List<Map<String, Object>> list, int k, int max) {
+        Map<String, Object> m = list.get(k);
+        String c = Json.str(m, "content", "");
+        String cut = max == 0 ? "[Old tool result left out. Run the tool again if you need it.]"
+                : c.substring(0, Math.min(max, c.length())) + "\n[... the rest was left out: read a smaller part]";
+        if (!"tool".equals(m.get("role")) || c.length() <= cut.length()) {
+            return 0;
+        }
+        Map<String, Object> n = new java.util.LinkedHashMap<>(m);
+        n.put("content", cut);
+        list.set(k, n);
+        return c.length() - cut.length();
     }
 
     /** Drop the content of old tool results when the conversation gets too long for the model. */

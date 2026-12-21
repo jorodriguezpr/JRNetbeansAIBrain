@@ -57,7 +57,12 @@ import net.microrepair.jrnetbeansaibrain.core.Agent;
 import net.microrepair.jrnetbeansaibrain.core.ChangeJournal;
 import net.microrepair.jrnetbeansaibrain.core.ChatStore;
 import net.microrepair.jrnetbeansaibrain.core.Json;
+import net.microrepair.jrnetbeansaibrain.core.CommandRunner;
 import net.microrepair.jrnetbeansaibrain.core.LaravelFacts;
+import net.microrepair.jrnetbeansaibrain.core.LaravelLog;
+import net.microrepair.jrnetbeansaibrain.core.OfflineHelper;
+import net.microrepair.jrnetbeansaibrain.core.OllamaClient;
+import net.microrepair.jrnetbeansaibrain.core.TestRunner;
 import net.microrepair.jrnetbeansaibrain.core.Gate;
 import net.microrepair.jrnetbeansaibrain.core.Markdown;
 import net.microrepair.jrnetbeansaibrain.core.Scaffold;
@@ -177,6 +182,28 @@ public final class ChatTopComponent extends TopComponent {
     /** Saved-chat id of this conversation (null until the first question). */
     private String chatId;
     private int chatQuestions;
+    private final JButton errorButton = new JButton("Fix last error");
+    private final JButton testsButton = new JButton("Run tests");
+    private final javax.swing.JCheckBox offlineBox = new javax.swing.JCheckBox("Work offline");
+    private final JLabel offlineLabel = new JLabel();
+    /** Questions go to the local model (see OfflineHelper) instead of the AI provider. */
+    private volatile boolean offline;
+    /** Offline because there was no connection: look for it again before each question. */
+    private volatile boolean offlineProbe;
+    /** Told to the online AI once, with the first question after offline answers. */
+    private volatile String offlineNote;
+    /** The question that failed, for "Continue with the local model". */
+    private OfflineHelper.Request pendingOffline;
+    /** Project file and line of the Laravel error, for the offline model. */
+    private String errorFile = "";
+    private int errorLine;
+    /** "Fix the failing tests" is running: several AI turns and test runs. */
+    private volatile boolean looping;
+    private volatile boolean loopStop;
+    private volatile CommandRunner testRunner;
+    private TestRunner.Report lastTests;
+    /** The database warning the developer accepted for this project's tests. */
+    private String acceptedRisk = "";
     /** History of a reopened chat, given to the agent when it is created. */
     private List<Map<String, Object>> pendingHistory;
 
@@ -199,9 +226,13 @@ public final class ChatTopComponent extends TopComponent {
         chats.addActionListener(e -> showChats());
         JButton settings = new JButton("Settings");
         settings.addActionListener(e -> OptionsDisplayer.getDefault().open("Advanced/JRAIBrain"));
+        JButton help = new JButton("Help");
+        help.setToolTipText("How to use every feature of the plugin (Tools > AI Brain > Help)");
+        help.addActionListener(e -> HelpWindow.show(""));
         buttons.add(newChat);
         buttons.add(chats);
         buttons.add(settings);
+        buttons.add(help);
         row.add(buttons, BorderLayout.EAST);
         top.add(row, BorderLayout.NORTH);
         JPanel row2 = new JPanel(new BorderLayout(6, 0));
@@ -211,7 +242,8 @@ public final class ChatTopComponent extends TopComponent {
                 "READ_ONLY".equals(oldMode) ? WorkMode.CHAT : WorkMode.AGENT);
         workBox.setSelectedItem(work);
         workBox.setToolTipText("<html><b>Chat</b>: " + WorkMode.CHAT.tip + "<br><b>Plan</b>: " + WorkMode.PLAN.tip
-                + "<br><b>Agent</b>: " + WorkMode.AGENT.tip + "</html>");
+                + "<br><b>Agent</b>: " + WorkMode.AGENT.tip + "<br><b>Laravel task</b>: " + WorkMode.TASK.tip
+                + "</html>");
         workBox.addActionListener(e -> {
             WorkMode w = (WorkMode) workBox.getSelectedItem();
             if (w != null) {
@@ -251,9 +283,28 @@ public final class ChatTopComponent extends TopComponent {
         privacyLabel.setFont(privacyLabel.getFont().deriveFont(privacyLabel.getFont().getSize2D() - 1f));
         row3.add(privacyLabel, BorderLayout.EAST);
         updatePrivacyLabel();
+        JPanel row4 = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0));
+        errorButton.setToolTipText("Read the newest error in storage/logs (without its data values) and fix it");
+        errorButton.addActionListener(e -> fixLastError());
+        testsButton.setToolTipText("Run the Pest or PHPUnit tests; when some fail, the AI can fix them and run them again");
+        testsButton.addActionListener(e -> runTests());
+        offlineBox.setToolTipText("<html>Use the small model on this PC instead of the AI provider. It answers from the "
+                + "code in the editor and the files you name,<br>and proposes changes you accept one by one. It runs no "
+                + "commands.</html>");
+        offlineBox.addActionListener(e -> setOffline(offlineBox.isSelected(), false));
+        offlineLabel.setOpaque(true);
+        offlineLabel.setBackground(new Color(0xb4, 0x53, 0x09));
+        offlineLabel.setForeground(Color.WHITE);
+        offlineLabel.setBorder(BorderFactory.createEmptyBorder(1, 6, 1, 6));
+        row4.add(errorButton);
+        row4.add(testsButton);
+        row4.add(offlineBox);
+        row4.add(offlineLabel);
         JPanel rows = new JPanel(new BorderLayout(0, 2));
         rows.add(row2, BorderLayout.NORTH);
-        rows.add(row3, BorderLayout.SOUTH);
+        rows.add(row3, BorderLayout.CENTER);
+        rows.add(row4, BorderLayout.SOUTH);
+        updateTools();
         applyMode();
         JPanel mid = new JPanel(new BorderLayout(0, 2));
         mid.add(rows, BorderLayout.NORTH);
@@ -441,6 +492,12 @@ public final class ChatTopComponent extends TopComponent {
     }
 
     private void updatePrivacyLabel() {
+        if (offline) {
+            privacyLabel.setText("  Offline: nothing goes to the internet");
+            privacyLabel.setToolTipText("Questions go to " + Settings.offlineModel() + (Settings.offlineBuiltin()
+                    ? " in the built-in runner on this PC" : " at " + Settings.offlineUrl()));
+            return;
+        }
         boolean on = Settings.privacyOn(Settings.provider());
         privacyLabel.setText(on ? "  Privacy filter on" : "  Privacy filter off");
         privacyLabel.setToolTipText(on ? "<html>Personal data, PHI and secrets are replaced by placeholders before "
@@ -450,7 +507,7 @@ public final class ChatTopComponent extends TopComponent {
                 + "Tools &gt; Options &gt; Advanced &gt; AI Brain &gt; Privacy filter.</html>");
     }
 
-    private boolean pendingProvider;
+    private volatile boolean pendingProvider;
 
     /** Called by "Ask AI Brain about the selection": attach the selection to the next question. */
     public void askAbout(String selection, String file) {
@@ -474,6 +531,7 @@ public final class ChatTopComponent extends TopComponent {
             refreshProjects();
         }
         updatePrivacyLabel();
+        updateTools();
         input.requestFocusInWindow();
     }
 
@@ -578,6 +636,11 @@ public final class ChatTopComponent extends TopComponent {
         chatId = null;
         chatQuestions = 0;
         pendingHistory = null;
+        pendingOffline = null;
+        offlineNote = null;
+        lastTests = null;
+        acceptedRisk = "";
+        updateTools();
         headline.setText("Looking at " + c.root + " ...");
         RP.post(() -> {
             ProjectInfo pi = ProjectInfo.detect(c.root, c.nbType);
@@ -585,6 +648,7 @@ public final class ChatTopComponent extends TopComponent {
             SwingUtilities.invokeLater(() -> {
                 if (current == c) {
                     info = pi;
+                    updateTools();
                     headline.setText(pi.headline() + (pi.memoryFile.isEmpty() ? "" : " · " + pi.memoryFile)
                             + " · " + Settings.describe(Settings.provider()));
                     dirty = true;
@@ -643,6 +707,8 @@ public final class ChatTopComponent extends TopComponent {
         StringBuilder msg = new StringBuilder(q);
         EditorBridge.State es = EditorBridge.state();
         Path root = current.root;
+        final OfflineHelper.Request off = offlineRequest(q, es);
+        final String formId = openFormId();
         if (!pendingSelection.isEmpty()) {
             msg.append("\n\nSelected code").append(pendingSelectionFile.isEmpty() ? "" : " from "
                     + relTo(root, pendingSelectionFile)).append(":\n```\n").append(pendingSelection).append("\n```");
@@ -658,7 +724,8 @@ public final class ChatTopComponent extends TopComponent {
         }
         pendingSelection = "";
         pendingSelectionFile = "";
-        entries.removeIf(e -> e.kind == Entry.Kind.ACTION && "execplan".equals(e.text.toString()));
+        entries.removeIf(e -> e.kind == Entry.Kind.ACTION && ("execplan".equals(e.text.toString())
+                || "offline".equals(e.text.toString())));
         entries.add(new Entry(Entry.Kind.USER, q));
         if (chatId == null) {
             chatId = ChatStore.newId();
@@ -666,15 +733,1327 @@ public final class ChatTopComponent extends TopComponent {
         chatQuestions++;
         a.setMaxSteps(Settings.maxSteps());
         setBusy(true);
-        status.setText("Asking " + who(a) + " (" + work.label + " mode) ...");
+        status.setText(offline ? "OFFLINE: asking " + Settings.offlineModel() + " ..."
+                : "Asking " + who(a) + " (" + work.label + " mode) ...");
         dirty = true;
         final Choice runFor = current;
         final WorkMode w = work;
-        RP.post(() -> run(a, msg.toString(), runFor, w));
+        if (net.microrepair.jrnetbeansaibrain.core.expert.TabDuplicator.asked(q) && current != null && current.root != null
+                && java.nio.file.Files.isRegularFile(current.root.resolve("artisan"))) {
+            // "duplicate the tab ...": the developer picks the tab in the dialog (online or offline, no AI)
+            setBusy(false);
+            entries.removeIf(e -> e.kind == Entry.Kind.USER && e.text.toString().equals(q));
+            duplicateTab();
+            return;
+        }
+        if (net.microrepair.jrnetbeansaibrain.core.expert.PageDuplicator.asked(q) && current != null && current.root != null
+                && java.nio.file.Files.isRegularFile(current.root.resolve("artisan"))) {
+            // "duplicate this page / form": the Blade view in the editor (online or offline, no AI)
+            setBusy(false);
+            entries.removeIf(e -> e.kind == Entry.Kind.USER && e.text.toString().equals(q));
+            duplicatePage();
+            return;
+        }
+        final boolean expertCommand = q.matches("(?is)^/expert\\b.*");
+        RP.post(() -> {
+            if (expertCommand || w == WorkMode.TASK && offline) {
+                // the Laravel experts: always for "/expert ...", and first for a Laravel task when offline
+                boolean done = false;
+                try {
+                    done = runExpert(a, runFor, q, off.file, w != WorkMode.CHAT && w != WorkMode.PLAN, false, offline);
+                } finally {
+                    if (done || expertCommand) {
+                        if (!done) {
+                            ui(() -> addNotice("The Laravel experts do not handle this request. They know: CRUD pages or "
+                                    + "an API for a new table (\"/expert crud for products with name, price decimal\"), new "
+                                    + "fields (\"/expert add a field notes text to products\"), reviews (\"/expert review "
+                                    + "the project\"), automatic fixes (\"/expert improve this file\") and the Laravel "
+                                    + "version (\"/expert upgrade\"). [How to ask](jrbrain:help:experts)"));
+                        }
+                        ui(() -> {
+                            if (current == runFor) {
+                                setBusy(false);
+                            }
+                        });
+                    }
+                }
+                if (done || expertCommand) {
+                    return;
+                }
+            }
+            if (w == WorkMode.TASK) {
+                runTask(a, runFor, q);
+            } else if (offline && off.edit && !formId.isEmpty() && off.selection.isBlank()) {
+                customForm = formId;
+                customize(runFor, formId, q);
+            } else if (offline && !(offlineProbe && ChatClient.reachable(Settings.baseUrl(Settings.provider()), 2500)
+                    && backOnline(a))) {
+                runOffline(a, off, runFor, false);
+            } else {
+                run(a, msg.toString(), runFor, w, off);
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- Laravel task (guided agent)
+
+    /** A Laravel task with the guided agent: plan, one file per step, checks, tests; every change is asked. */
+    private void runTask(Agent a, Choice runFor, String task) {
+        boolean local = offline;
+        boolean acquired = false;
+        loopStop = false;
+        Entry planStep = null;
+        try {
+            ChatClient client = local ? openOffline(16384, 4000) : Settings.taskClient();
+            if (client == null) {
+                return;
+            }
+            acquired = local && Settings.offlineBuiltin();
+            ProjectInfo pi = info != null ? info : ProjectInfo.detect(runFor.root, runFor.nbType);
+            net.microrepair.jrnetbeansaibrain.core.PrivacyGuard.Vault vault = !local
+                    && Settings.privacyOn(Settings.provider(), client)
+                    ? new net.microrepair.jrnetbeansaibrain.core.PrivacyGuard.Vault() : null;
+            net.microrepair.jrnetbeansaibrain.core.GuidedAgent g = new net.microrepair.jrnetbeansaibrain.core.GuidedAgent(
+                    client, a.tools(), pi, vault, Settings.privateWords(runFor.root), local);
+            if (!local) {
+                g.setFallback(Settings.taskFallbackClient());
+            }
+            guided = g;
+            final String who = (local ? "OFFLINE, " : "") + client.model();
+            final Entry ps = formStep("Plan the task (" + who + ")");
+            planStep = ps;
+            final List<Entry> stepEntries = new ArrayList<>();
+            net.microrepair.jrnetbeansaibrain.core.GuidedAgent.Result r = g.run(task,
+                    new net.microrepair.jrnetbeansaibrain.core.GuidedAgent.Listener() {
+                @Override
+                public void status(String text) {
+                    ui(() -> {
+                        status.setText((local ? "OFFLINE: " : "") + text);
+                    });
+                }
+
+                @Override
+                public void note(String text) {
+                    ui(() -> addNotice(text));
+                }
+
+                @Override
+                public boolean approvePlan(net.microrepair.jrnetbeansaibrain.core.GuidedAgent.Plan plan) {
+                    StringBuilder b = new StringBuilder();
+                    int k = 1;
+                    for (net.microrepair.jrnetbeansaibrain.core.GuidedAgent.Step st : plan.steps) {
+                        b.append(k++).append(". ").append(st.action.equals("create") ? "Create " : "Edit ")
+                                .append(st.file).append("\n   ").append(st.what).append('\n');
+                    }
+                    endStep(ps, true, plan.summary + "\n\n" + b.toString().strip());
+                    return askPlan(plan, b.toString(), runFor.root);
+                }
+
+                @Override
+                public Gate.Decision ask(Gate.Change change) {
+                    return ApprovalDialog.ask(change);
+                }
+
+                @Override
+                public void step(int index, net.microrepair.jrnetbeansaibrain.core.GuidedAgent.Step st, String state) {
+                    if (state.equals("working")) {
+                        Entry e = formStep((index + 1) + ". " + (st.action.equals("create") ? "Create " : "Edit ")
+                                + st.file);
+                        ui(() -> e.live = st.what);
+                        stepEntries.add(e);
+                    } else if (!stepEntries.isEmpty()) {
+                        endStep(stepEntries.get(stepEntries.size() - 1), state.startsWith("done"), state);
+                    }
+                }
+            });
+            if (r.plan == null || r.plan.steps.isEmpty()) {
+                endStep(ps, false, String.join("\n", r.notes));
+            }
+            boolean migration = r.changed.stream().anyMatch(f -> f.startsWith("database/migrations/"));
+            ui(() -> {
+                if (current != runFor) {
+                    return;
+                }
+                if (r.turn != null && !r.turn.isEmpty()) {
+                    addTurn(r.turn);
+                }
+                r.notes.forEach(this::addNotice);
+                if (!r.privacy.isEmpty()) {
+                    addNotice("Privacy filter: " + r.privacy + " replaced by placeholders before sending.");
+                }
+                if (r.tests != null) {
+                    if (r.tests.passed()) {
+                        addNotice("Tests: " + r.tests.summary() + ".");
+                    } else {
+                        addError("Tests: " + r.tests.summary() + ". Ask for a fix, or use Run Tests and Fix.\n"
+                                + r.tests.describe(1500));
+                    }
+                }
+                addNotice((r.stopped ? "Stopped. " : "") + (r.changed.isEmpty() ? "Nothing was changed."
+                        : "Changed " + r.changed.size() + " file" + (r.changed.size() == 1 ? "" : "s") + ": "
+                        + String.join(", ", r.changed) + ".") + String.format(Locale.ROOT, " (%s, %d calls, %.0f s)",
+                        r.model.isEmpty() || who.endsWith(r.model) ? who : who + " then " + r.model, r.calls,
+                        r.millis / 1000.0));
+                if (migration && !r.stopped) {
+                    entries.add(new Entry(Entry.Kind.ACTION, "taskmigrate"));
+                }
+                status.setText("Laravel task finished.");
+                dirty = true;
+                saveChat();
+            });
+            a.history().add(Json.obj("role", "user", "content", "(Laravel task) " + task));
+            a.history().add(Json.obj("role", "assistant", "content", "The guided agent " + (r.changed.isEmpty()
+                    ? "changed nothing." : "changed: " + String.join(", ", r.changed) + ".")
+                    + (r.tests == null ? "" : " Tests: " + r.tests.summary() + ".")));
+        } catch (ChatClient.CancelledException ex) {
+            ui(() -> addNotice("Stopped."));
+        } catch (IOException | RuntimeException ex) {
+            if (planStep != null) {
+                endStep(planStep, false, ex.getMessage());
+            }
+            ui(() -> addError("Laravel task: " + ex.getMessage()));
+        } finally {
+            guided = null;
+            formClient = null;
+            if (acquired) {
+                Settings.runner().release();
+            }
+            ui(() -> {
+                if (current == runFor) {
+                    setBusy(false);
+                }
+            });
+        }
+    }
+
+    /** Show the plan; true = do it. Sets {@code plan.runTests}. */
+    private boolean askPlan(net.microrepair.jrnetbeansaibrain.core.GuidedAgent.Plan plan, String steps, Path root) {
+        boolean[] ok = {false};
+        Runnable show = () -> {
+            javax.swing.JTextArea t = new javax.swing.JTextArea(steps.strip(), Math.min(22, 4 + plan.steps.size() * 2),
+                    90);
+            t.setEditable(false);
+            t.setLineWrap(true);
+            t.setWrapStyleWord(true);
+            boolean hasTests = !net.microrepair.jrnetbeansaibrain.core.TestRunner.command(root).isEmpty();
+            javax.swing.JCheckBox tests = new javax.swing.JCheckBox("Run the tests after the changes, and let the AI fix "
+                    + "failures (at most 2 rounds)", hasTests);
+            tests.setEnabled(hasTests);
+            javax.swing.JPanel p = new javax.swing.JPanel(new BorderLayout(0, 8));
+            p.add(new javax.swing.JLabel("<html><b>" + Markdown.esc(plan.summary) + "</b><br>Each change is shown "
+                    + "before it is written. Undo takes back all of them.</html>"), BorderLayout.NORTH);
+            p.add(new javax.swing.JScrollPane(t), BorderLayout.CENTER);
+            p.add(tests, BorderLayout.SOUTH);
+            NotifyDescriptor.Confirmation q = new NotifyDescriptor.Confirmation(p, "Laravel task: the plan",
+                    NotifyDescriptor.OK_CANCEL_OPTION);
+            ok[0] = DialogDisplayer.getDefault().notify(q) == NotifyDescriptor.OK_OPTION;
+            plan.runTests = tests.isSelected();
+        };
+        try {
+            if (javax.swing.SwingUtilities.isEventDispatchThread()) {
+                show.run();
+            } else {
+                javax.swing.SwingUtilities.invokeAndWait(show);
+            }
+        } catch (InterruptedException | java.lang.reflect.InvocationTargetException ex) {
+            return false;
+        }
+        return ok[0];
+    }
+
+    // ---------------------------------------------------------------- offline model
+
+    /** What the offline model needs to know about the question; used when the provider cannot be reached. */
+    private OfflineHelper.Request offlineRequest(String q, EditorBridge.State es) {
+        OfflineHelper.Request r = new OfflineHelper.Request();
+        r.question = q;
+        r.edit = work == WorkMode.AGENT;
+        if (es != null && es.file() != null) {
+            r.file = es.file();
+            r.line = es.line();
+            r.selection = es.selection();
+        }
+        if (!pendingSelection.isEmpty()) {
+            r.selection = pendingSelection;
+            r.selectionFile = pendingSelectionFile;
+        }
+        if (!errorFile.isEmpty()) {
+            r.file = errorFile;
+            r.line = errorLine;
+            r.selection = "";
+            r.selectionFile = "";
+            errorFile = "";
+        }
+        for (Entry e : entries) {
+            if (e.kind == Entry.Kind.USER) {
+                r.previousQuestion = e.text.toString();
+                r.previousAnswer = "";
+            } else if (e.kind == Entry.Kind.ASSISTANT) {
+                r.previousAnswer = e.text.toString();
+            }
+        }
+        return r;
+    }
+
+    /** The buttons of this project type, the offline check box and its label. */
+    private void updateTools() {
+        ProjectInfo i = info;
+        errorButton.setVisible(i != null && i.isLaravel());
+        testsButton.setVisible(current != null && current.root != null && !TestRunner.command(current.root).isEmpty());
+        if (offline && !Settings.offlineEnabled()) {
+            setOffline(false, false);
+            return;
+        }
+        offlineBox.setVisible(Settings.offlineEnabled());
+        offlineBox.setSelected(offline);
+        offlineLabel.setVisible(offline);
+        offlineLabel.setText("OFFLINE · " + Settings.offlineModel());
+    }
+
+    /** Switch between the local model and the AI provider (check box, Tools menu, links). */
+    public void setOffline(boolean on, boolean probe) {
+        if (on && !Settings.offlineEnabled()) {
+            addNotice("The offline model is turned off. Turn it on in Tools > Options > Advanced > AI Brain.");
+            return;
+        }
+        boolean was = offline;
+        offline = on;
+        offlineProbe = on && probe;
+        if (on != was) {
+            if (on) {
+                addNotice("OFFLINE: the next questions go to " + Settings.offlineModel() + " on this PC. It only sees the "
+                        + "code in the editor and the files you name, so select the code or name the file. It is much "
+                        + "weaker than the online AI: check its answers.");
+            } else {
+                addNotice("Online again: the next questions go to " + Settings.describe(Settings.provider()) + ".");
+                freeOfflineModel();
+            }
+        }
+        updateTools();
+        updatePrivacyLabel();
+    }
+
+    public boolean isOffline() {
+        return offline;
+    }
+
+    private static void freeOfflineModel() {
+        if (Settings.offlineBuiltin()) {
+            new RequestProcessor("JRNetbeansAIBrain-unload").post(() -> Settings.runner().stopServer());
+        } else if (Settings.provider() != Provider.OLLAMA_LOCAL) {
+            OllamaClient c = Settings.offlineClient();
+            new RequestProcessor("JRNetbeansAIBrain-unload").post(c::unload);
+        }
+    }
+
+    /** Worker thread: the connection is back, so use the provider again. */
+    private boolean backOnline(Agent a) {
+        try {
+            a.setClient(Settings.client()); // the settings may have changed while offline
+            clientProvider = Settings.provider();
+            pendingProvider = false;
+        } catch (IOException ex) {
+            return false;
+        }
+        offline = false;
+        ui(() -> {
+            addNotice("The connection is back: using " + Settings.describe(Settings.provider()) + " again.");
+            updateTools();
+            updatePrivacyLabel();
+        });
+        freeOfflineModel();
+        return true;
+    }
+
+    private void continueOffline() {
+        OfflineHelper.Request r = pendingOffline;
+        if (busy || r == null || current == null || current.root == null) {
+            return;
+        }
+        pendingOffline = null;
+        entries.removeIf(e -> e.kind == Entry.Kind.ACTION && "offline".equals(e.text.toString()));
+        setOffline(true, true);
+        if (!offline) {
+            return;
+        }
+        Agent a;
+        try {
+            a = agent();
+        } catch (IOException ex) {
+            addError(ex.getMessage());
+            return;
+        }
+        setBusy(true);
+        final Choice runFor = current;
+        RP.post(() -> runOffline(a, r, runFor, true));
+    }
+
+    /**
+     * The client of the offline model, started when needed (worker thread); null when it is not installed, with a
+     * message in the chat. With the built-in runner, call its release() after the answer.
+     */
+    private ChatClient openOffline() throws IOException {
+        return openOffline(8192, 2000);
+    }
+
+    private ChatClient openOffline(int context, int answer) throws IOException {
+        boolean builtin = Settings.offlineBuiltin();
+        String model = Settings.offlineModel();
+        ui(() -> status.setText("OFFLINE: starting " + model + " ..."));
+        ChatClient client = null;
+        if (!builtin) {
+            OllamaClient o = Settings.offlineClient();
+            client = o.installed() ? o : null;
+        } else if (Settings.runner().installed(Settings.builtinModel())) {
+            client = Settings.runner().acquire(Settings.builtinModel(), context, answer, () -> loopStop);
+        }
+        if (client == null) {
+            ui(() -> {
+                addError("The offline model " + model + " is not installed on this PC. When you have internet, "
+                        + (builtin ? "press Install in [the settings](jrbrain:options)." : "run `ollama pull " + model
+                        + "`, or choose an installed model in [the settings](jrbrain:options)."));
+                status.setText("OFFLINE: no model.");
+            });
+            return null;
+        }
+        formClient = client;
+        if (loopStop) {
+            client.cancel();
+        }
+        return client;
+    }
+
+    // ---------------------------------------------------------------- Laravel experts
+
+    /**
+     * Duplicate a Page / Form: the Blade view in the editor becomes a new page with new ids, copies of its own
+     * parts, the route that opens it and the routes only it uses. The developer sees what will be copied first; the
+     * files are then shown one by one and form one answer that Undo takes back. Needs no AI, online or offline.
+     */
+    public void duplicatePage() {
+        if (busy) {
+            status.setText("The AI is still working on the last message; try again when it is done.");
+            return;
+        }
+        if (current == null || current.root == null) {
+            addError("Choose a project first (the list at the top).");
+            return;
+        }
+        Agent a;
+        try {
+            a = agent();
+        } catch (IOException ex) {
+            addError(ex.getMessage() + " [AI providers](jrbrain:providers)");
+            return;
+        }
+        EditorBridge.State es = EditorBridge.state();
+        final Choice runFor = current;
+        final String file = es == null || es.file() == null ? "" : relTo(runFor.root, es.file());
+        if (net.microrepair.jrnetbeansaibrain.core.expert.PageDuplicator.viewOf(file).isEmpty()) {
+            addNotice("Duplicate a page: open the Blade page (the .blade.php file in resources/views) in the editor, then "
+                    + "try again. [How it works](jrbrain:help:duplicatepage)");
+            return;
+        }
+        setBusy(true);
+        status.setText("Duplicate a page: reading " + file + " ...");
+        RP.post(() -> {
+            try {
+                net.microrepair.jrnetbeansaibrain.core.expert.LaravelProfile p =
+                        net.microrepair.jrnetbeansaibrain.core.expert.LaravelProfile.of(runFor.root, info);
+                net.microrepair.jrnetbeansaibrain.core.expert.PageDuplicator d =
+                        new net.microrepair.jrnetbeansaibrain.core.expert.PageDuplicator(p);
+                final net.microrepair.jrnetbeansaibrain.core.expert.PageDuplicator.Plan[] plan = {null};
+                javax.swing.SwingUtilities.invokeAndWait(() -> plan[0] = DuplicatePageDialog.show(d, file));
+                if (plan[0] == null) {
+                    ui(() -> status.setText("Duplicate a page: cancelled."));
+                    return;
+                }
+                List<net.microrepair.jrnetbeansaibrain.core.expert.Change> changes = d.generate(plan[0]);
+                String msg = "**Laravel expert** - new page **" + plan[0].title() + "**, a copy of `" + file
+                        + "` (no AI needed):\n\n" + net.microrepair.jrnetbeansaibrain.core.expert.PageDuplicator.describe(plan[0])
+                        + "\nThe new code is between BEGIN and END comments. " + changes.size()
+                        + " files; each one is shown for you to accept:";
+                applyCopy(a, runFor, changes, "Duplicate the page " + file + " as \"" + plan[0].title() + "\"", msg,
+                        plan[0].notes, "Duplicate a page");
+            } catch (Exception ex) {
+                ui(() -> addError("Duplicate a page: " + ex.getMessage()));
+            } finally {
+                ui(() -> {
+                    if (current == runFor) {
+                        setBusy(false);
+                    }
+                });
+            }
+        });
+    }
+
+    /**
+     * Generate from a Database Table: the database structure is read with the project's own PHP and settings (once;
+     * kept until read again), the developer picks a table and the model name, and the pages (or API) follow the
+     * table. No AI, online or offline.
+     */
+    public void generateFromTable() {
+        if (busy) {
+            status.setText("The AI is still working on the last message; try again when it is done.");
+            return;
+        }
+        if (current == null || current.root == null || !java.nio.file.Files.isRegularFile(current.root.resolve("artisan"))) {
+            addError("Choose a Laravel project first (the list at the top).");
+            return;
+        }
+        Agent a;
+        try {
+            a = agent();
+        } catch (IOException ex) {
+            addError(ex.getMessage() + " [AI providers](jrbrain:providers)");
+            return;
+        }
+        final Choice runFor = current;
+        setBusy(true);
+        RP.post(() -> {
+            try {
+                net.microrepair.jrnetbeansaibrain.core.expert.DbSchema db =
+                        net.microrepair.jrnetbeansaibrain.core.expert.DbSchema.cached(runFor.root, "", LaravelEditor.schemaCache());
+                while (true) {
+                    if (db == null) {
+                        ui(() -> status.setText("Reading the database structure with " + Settings.phpCommand() + " (tables, "
+                                + "columns, keys; no rows) ..."));
+                        db = net.microrepair.jrnetbeansaibrain.core.expert.DbSchema.read(runFor.root, "", Settings.phpCommand(),
+                                LaravelEditor.schemaCache(), new CommandRunner(), 120);
+                    }
+                    final net.microrepair.jrnetbeansaibrain.core.expert.DbSchema fdb = db;
+                    net.microrepair.jrnetbeansaibrain.core.expert.LaravelProfile p =
+                            net.microrepair.jrnetbeansaibrain.core.expert.LaravelProfile.of(runFor.root, info).withDatabase(fdb);
+                    final DbTableDialog.Choice[] ch = {null};
+                    javax.swing.SwingUtilities.invokeAndWait(() -> ch[0] = DbTableDialog.show(p, fdb));
+                    if (ch[0] == null) {
+                        ui(() -> status.setText("Generate from a table: cancelled."));
+                        return;
+                    }
+                    if (ch[0].reread) {
+                        db = null;
+                        continue;
+                    }
+                    net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert ex =
+                            new net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert(runFor.root, info, null).withDatabase(fdb);
+                    net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert.Result res =
+                            ex.fromTable(ch[0].table, ch[0].model, ch[0].api);
+                    applyCopy(a, runFor, res.changes, "Generate " + (ch[0].api ? "an API" : "pages") + " from the table "
+                            + ch[0].table.qualified() + " (model " + ch[0].model + ")", res.message, res.notes,
+                            "Generate from a table");
+                    return;
+                }
+            } catch (Exception ex) {
+                ui(() -> addError("Generate from a table: " + ex.getMessage()));
+            } finally {
+                ui(() -> {
+                    if (current == runFor) {
+                        setBusy(false);
+                    }
+                });
+            }
+        });
+    }
+
+    /** Laravel Docs (offline) for the chosen project's version; the editor's selection is the first search. */
+    public void openDocs() {
+        EditorBridge.State es = EditorBridge.state();
+        String sel = es == null || es.selection() == null ? "" : es.selection().strip();
+        DocsWindow.show(current == null ? null : current.root, sel.length() > 2 && sel.length() < 80 && !sel.contains("\n")
+                ? sel : "");
+    }
+
+    /** More Generators: a dialog that becomes an /expert request (relationship, list tools, policy, seeder, tests). */
+    public void moreGenerators() {
+        if (current == null || current.root == null || !java.nio.file.Files.isRegularFile(current.root.resolve("artisan"))) {
+            addError("Choose a Laravel project first (the list at the top).");
+            return;
+        }
+        List<String> models = new net.microrepair.jrnetbeansaibrain.core.expert.Generators(
+                net.microrepair.jrnetbeansaibrain.core.expert.LaravelProfile.of(current.root, info)).models();
+        if (models.isEmpty()) {
+            addNotice("This project has no models in app/Models yet. Create one first, for example: /expert crud for "
+                    + "products with name, price decimal");
+            return;
+        }
+        String request = GenerateDialog.show(models);
+        if (request != null) {
+            quick(request, WorkMode.AGENT);
+        }
+    }
+
+    /** Shows the copy's summary, offers its files one by one (one Undo turn), and records it in the conversation. */
+    private void applyCopy(Agent a, Choice runFor, List<net.microrepair.jrnetbeansaibrain.core.expert.Change> changes,
+            String userLine, String msg, List<String> planNotes, String what) throws IOException, Workspace.ToolError {
+        ui(() -> {
+            entries.add(new Entry(Entry.Kind.USER, userLine));
+            entries.add(new Entry(Entry.Kind.ASSISTANT, msg));
+            dirty = true;
+        });
+        OfflineHelper helper = new OfflineHelper(a.tools());
+        List<OfflineHelper.Proposal> list = new ArrayList<>();
+        for (net.microrepair.jrnetbeansaibrain.core.expert.Change c : changes) {
+            OfflineHelper.Proposal x = new OfflineHelper.Proposal();
+            x.path = a.tools().workspace().resolve(c.path);
+            x.before = c.before;
+            x.after = c.after;
+            x.create = c.create;
+            x.why = what + ": " + c.why + ".";
+            list.add(x);
+        }
+        List<String> done;
+        a.tools().journal().begin();
+        try {
+            done = helper.apply(list, ApprovalDialog::ask);
+        } finally {
+            ChangeJournal.Turn t = a.tools().journal().end();
+            ui(() -> {
+                if (current == runFor) {
+                    addTurn(t);
+                }
+            });
+        }
+        a.history().add(Json.obj("role", "user", "content", userLine + "."));
+        a.history().add(Json.obj("role", "assistant", "content", msg + (done.isEmpty() ? ""
+                : "\n\n(The developer accepted: " + String.join(", ", done) + ".)")));
+        final List<String> accepted = done;
+        lastChanged = new ArrayList<>(accepted);
+        final List<String> notes = new ArrayList<>(planNotes);
+        if (accepted.size() < list.size()) {
+            notes.add((list.size() - accepted.size()) + " of the " + list.size() + " files were not accepted; the others "
+                    + "may need them.");
+        }
+        ui(() -> {
+            notes.forEach(this::addNotice);
+            status.setText(what + " · " + accepted.size() + " file" + (accepted.size() == 1 ? "" : "s") + " changed · no AI");
+            if (current == runFor) {
+                saveChat();
+            }
+        });
+    }
+
+    /**
+     * Duplicate a Tab: the page with the tabs comes from the file in the editor (the page, or the body of one of its
+     * tabs); the developer picks the tab in a dialog and sees what will be copied; the files are then shown one by
+     * one and form one answer that Undo takes back. Needs no AI, online or offline.
+     */
+    public void duplicateTab() {
+        if (busy) {
+            status.setText("The AI is still working on the last message; try again when it is done.");
+            return;
+        }
+        if (current == null || current.root == null) {
+            addError("Choose a project first (the list at the top).");
+            return;
+        }
+        Agent a;
+        try {
+            a = agent();
+        } catch (IOException ex) {
+            addError(ex.getMessage() + " [AI providers](jrbrain:providers)");
+            return;
+        }
+        EditorBridge.State es = EditorBridge.state();
+        final Choice runFor = current;
+        final String file = es == null || es.file() == null ? "" : relTo(runFor.root, es.file());
+        setBusy(true);
+        status.setText("Duplicate a tab: reading the page ...");
+        RP.post(() -> {
+            try {
+                net.microrepair.jrnetbeansaibrain.core.expert.LaravelProfile p =
+                        net.microrepair.jrnetbeansaibrain.core.expert.LaravelProfile.of(runFor.root, info);
+                String page = net.microrepair.jrnetbeansaibrain.core.expert.TabDuplicator.pageFor(p, file);
+                if (page.isEmpty()) {
+                    ui(() -> addNotice("Duplicate a tab: open the Blade page that has the tabs (the one with the tab "
+                            + "headers and the @include of each tab's body) or one of its tab files, then try again."
+                            + (file.isEmpty() ? "" : " " + file + " has no tabs and no page includes it.")
+                            + " [How it works](jrbrain:help:duplicatetab)"));
+                    return;
+                }
+                net.microrepair.jrnetbeansaibrain.core.expert.TabDuplicator d =
+                        new net.microrepair.jrnetbeansaibrain.core.expert.TabDuplicator(p, page);
+                final net.microrepair.jrnetbeansaibrain.core.expert.TabDuplicator.Plan[] plan = {null};
+                javax.swing.SwingUtilities.invokeAndWait(() -> plan[0] = DuplicateTabDialog.show(d, page));
+                if (plan[0] == null) {
+                    ui(() -> status.setText("Duplicate a tab: cancelled."));
+                    return;
+                }
+                List<net.microrepair.jrnetbeansaibrain.core.expert.Change> changes = d.generate(plan[0]);
+                String msg = "**Laravel expert** - new tab **" + plan[0].title + "**, a copy of **" + plan[0].source.label
+                        + "** in `" + page + "` (no AI needed):\n\n"
+                        + net.microrepair.jrnetbeansaibrain.core.expert.TabDuplicator.describe(plan[0])
+                        + "\nThe new code is between BEGIN and END comments. " + changes.size()
+                        + " files; each one is shown for you to accept:";
+                ui(() -> {
+                    entries.add(new Entry(Entry.Kind.USER, "Duplicate the tab \"" + plan[0].source.label + "\" as \""
+                            + plan[0].title + "\""));
+                    entries.add(new Entry(Entry.Kind.ASSISTANT, msg));
+                    dirty = true;
+                });
+                OfflineHelper helper = new OfflineHelper(a.tools());
+                List<OfflineHelper.Proposal> list = new ArrayList<>();
+                for (net.microrepair.jrnetbeansaibrain.core.expert.Change c : changes) {
+                    OfflineHelper.Proposal x = new OfflineHelper.Proposal();
+                    x.path = a.tools().workspace().resolve(c.path);
+                    x.before = c.before;
+                    x.after = c.after;
+                    x.create = c.create;
+                    x.why = "Duplicate a tab: " + c.why + ".";
+                    list.add(x);
+                }
+                List<String> done;
+                a.tools().journal().begin();
+                try {
+                    done = helper.apply(list, ApprovalDialog::ask);
+                } finally {
+                    ChangeJournal.Turn t = a.tools().journal().end();
+                    ui(() -> {
+                        if (current == runFor) {
+                            addTurn(t);
+                        }
+                    });
+                }
+                a.history().add(Json.obj("role", "user", "content", "Duplicate the tab \"" + plan[0].source.label
+                        + "\" of " + page + " as \"" + plan[0].title + "\"."));
+                a.history().add(Json.obj("role", "assistant", "content", msg + (done.isEmpty() ? ""
+                        : "\n\n(The developer accepted: " + String.join(", ", done) + ".)")));
+                final List<String> accepted = done;
+                final List<String> notes = new ArrayList<>(plan[0].notes);
+                if (accepted.size() < list.size()) {
+                    notes.add((list.size() - accepted.size()) + " of the " + list.size() + " files were not accepted; "
+                            + "the others may need them.");
+                }
+                ui(() -> {
+                    notes.forEach(this::addNotice);
+                    status.setText("Duplicate a tab · " + accepted.size() + " file" + (accepted.size() == 1 ? "" : "s")
+                            + " changed · no AI");
+                    if (current == runFor) {
+                        saveChat();
+                    }
+                });
+            } catch (Exception ex) {
+                ui(() -> addError("Duplicate a tab: " + ex.getMessage()));
+            } finally {
+                ui(() -> {
+                    if (current == runFor) {
+                        setBusy(false);
+                    }
+                });
+            }
+        });
+    }
+
+    /**
+     * The Laravel experts (core.expert) try the request: CRUD, new fields, review, automatic fixes, versions. True
+     * when they answered; their changes are offered one by one and form one turn that Undo takes back. They open the
+     * local model only to ask it for the fields of an entity the request does not list ({@code allowAi}).
+     */
+    private boolean runExpert(Agent a, Choice runFor, String question, String file, boolean edit, boolean inHistory,
+            boolean allowAi) {
+        if (runFor == null || runFor.root == null) {
+            return false;
+        }
+        final boolean builtin = Settings.offlineBuiltin();
+        final ChatClient[] lazy = {null};
+        net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert.Ai ai = !allowAi ? null : msgs -> {
+            if (lazy[0] == null) {
+                ui(() -> status.setText("Laravel expert: asking the offline model which fields to use ..."));
+                ChatClient c = openOffline(8192, 1500);
+                if (c == null) {
+                    throw new IOException("no offline model");
+                }
+                lazy[0] = c;
+            }
+            return lazy[0].chat(msgs, null, new ChatClient.Stream() {
+            }).content.toString();
+        };
+        long t0 = System.currentTimeMillis();
+        try {
+            Path root = runFor.root;
+            String rel = file == null || file.isEmpty() ? "" : relTo(root, file);
+            net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert ex =
+                    new net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert(root, info, ai).withDatabase(
+                            net.microrepair.jrnetbeansaibrain.core.expert.DbSchema.cached(root, "", LaravelEditor.schemaCache()));
+            ui(() -> status.setText("Laravel expert: reading the project ..."));
+            net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert.Result res = ex.handle(question, rel);
+            if (res == null) {
+                return false;
+            }
+            ui(() -> {
+                entries.add(new Entry(Entry.Kind.ASSISTANT, res.message));
+                dirty = true;
+            });
+            List<String> notes = new ArrayList<>(res.notes);
+            List<String> done = new ArrayList<>();
+            if (!res.changes.isEmpty() && !edit) {
+                notes.add(0, "Ask mode: nothing was changed. Choose Agent (or Laravel task) mode and ask again to get "
+                        + "these " + res.changes.size() + " files as changes you accept one by one.");
+            } else if (!res.changes.isEmpty()) {
+                OfflineHelper helper = new OfflineHelper(a.tools());
+                List<OfflineHelper.Proposal> list = new ArrayList<>();
+                for (net.microrepair.jrnetbeansaibrain.core.expert.Change c : res.changes) {
+                    OfflineHelper.Proposal x = new OfflineHelper.Proposal();
+                    x.path = a.tools().workspace().resolve(c.path);
+                    x.before = c.before;
+                    x.after = c.after;
+                    x.create = c.create;
+                    x.why = "Laravel expert: " + c.why + ".";
+                    list.add(x);
+                }
+                a.tools().journal().begin();
+                try {
+                    done = helper.apply(list, ApprovalDialog::ask);
+                    if (done.size() < list.size()) {
+                        notes.add((list.size() - done.size()) + " of the " + list.size() + " files were not accepted"
+                                + " (the others may need them).");
+                    }
+                } finally {
+                    ChangeJournal.Turn t = a.tools().journal().end();
+                    ui(() -> {
+                        if (current == runFor) {
+                            addTurn(t);
+                        }
+                    });
+                }
+            }
+            if (!inHistory) {
+                a.history().add(Json.obj("role", "user", "content", question));
+            }
+            a.history().add(Json.obj("role", "assistant", "content", res.message + (done.isEmpty() ? ""
+                    : "\n\n(The developer accepted: " + String.join(", ", done) + ".)")));
+            final List<String> accepted = done;
+            final long ms = System.currentTimeMillis() - t0;
+            lastChanged = new ArrayList<>(accepted);
+            ui(() -> {
+                notes.forEach(this::addNotice);
+                if (accepted.stream().anyMatch(x -> x.startsWith("database/migrations/"))
+                        || res.migration && res.changes.isEmpty()) {
+                    entries.add(new Entry(Entry.Kind.ACTION, "taskmigrate"));
+                }
+                if (res.tests && !accepted.isEmpty()) {
+                    entries.add(new Entry(Entry.Kind.ACTION, "experttests"));
+                }
+                status.setText("Laravel expert · " + (accepted.isEmpty() ? "no files changed" : accepted.size()
+                        + " file" + (accepted.size() == 1 ? "" : "s") + " changed") + (res.usedAi ? " · asked "
+                        + Settings.offlineModel() : " · no AI") + " · " + String.format(Locale.ROOT, "%.1f s", ms / 1000.0));
+                dirty = true;
+                if (current == runFor) {
+                    saveChat();
+                }
+            });
+            return true;
+        } catch (IOException | Workspace.ToolError | RuntimeException ex) {
+            ui(() -> addError("Laravel expert: " + ex.getMessage()));
+            return true;
+        } finally {
+            if (lazy[0] != null) {
+                formClient = null;
+                if (builtin) {
+                    Settings.runner().release();
+                }
+            }
+        }
+    }
+
+    /** One question to the local model; its changes are always asked one by one and can be undone. */
+    private void runOffline(Agent a, OfflineHelper.Request r, Choice runFor, boolean inHistory) {
+        boolean builtin = Settings.offlineBuiltin();
+        boolean acquired = false;
+        final String model = Settings.offlineModel();
+        loopStop = false;
+        final Entry[] cur = {null};
+        StringBuilder answer = new StringBuilder();
+        try {
+            if (runExpert(a, runFor, r.question, r.file, r.edit, inHistory, true)) {
+                return; // the Laravel experts did it, without the model (or with one short question to it)
+            }
+            OfflineHelper helper = new OfflineHelper(a.tools());
+            OfflineHelper.Prepared p = helper.prepare(r);
+            // a long file given whole (answered with SEARCH/REPLACE blocks) needs the larger context
+            final ChatClient client = p.bigContext() ? openOffline(16384, 3000) : openOffline();
+            if (client == null) {
+                // no local model: the knowledge cards of the project's Laravel version may still answer
+                net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert.Result k = runFor == null || runFor.root == null
+                        ? null : new net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert(runFor.root, info, null)
+                                .knowledgeAnswer(r.question);
+                if (k != null) {
+                    ui(() -> {
+                        entries.add(new Entry(Entry.Kind.ASSISTANT, k.message));
+                        dirty = true;
+                    });
+                }
+                return;
+            }
+            acquired = builtin;
+            ui(() -> {
+                addNotice("OFFLINE · " + client.model() + (p.files.isEmpty() ? "" : " was given: "
+                        + String.join(", ", p.files)) + (p.note.isEmpty() ? "" : ". " + p.note));
+                status.setText("OFFLINE: " + client.model() + " is reading the code; the first words can take a minute "
+                        + "or more ...");
+            });
+            ChatClient.Stream stream = new ChatClient.Stream() {
+                @Override
+                public void content(String t) {
+                    answer.append(t);
+                    ui(() -> {
+                        if (cur[0] == null) {
+                            cur[0] = new Entry(Entry.Kind.ASSISTANT, "");
+                            entries.add(cur[0]);
+                            status.setText("OFFLINE: " + client.model() + " is writing ...");
+                        }
+                        cur[0].text.append(t);
+                        dirty = true;
+                    });
+                }
+
+                @Override
+                public void retrying(String why, int attempt) {
+                    answer.setLength(0);
+                    ui(() -> {
+                        if (cur[0] != null) {
+                            entries.remove(cur[0]);
+                            cur[0] = null;
+                        }
+                        addNotice(model + ": " + why + " Trying again (" + attempt + "/3) ...");
+                    });
+                }
+            };
+            ChatClient.Reply first = client.chat(p.messages, null, stream);
+            ChatClient.Reply second = null;
+            String described = "";
+            if (r.edit && !"length".equals(first.doneReason) && OfflineHelper.onlyDescribed(answer.toString())) {
+                // small models often explain the change instead of writing it: ask once more for the code
+                described = answer.toString();
+                List<Map<String, Object>> more = new ArrayList<>(p.messages);
+                more.add(Json.obj("role", "assistant", "content", described));
+                more.add(Json.obj("role", "user", "content", p.bigContext()
+                        ? "Now do it: write the SEARCH/REPLACE blocks of the change, as the rules say. If nothing needs "
+                        + "to change, answer only: NO CHANGE" : OfflineHelper.writeItNow()));
+                answer.setLength(0);
+                ui(() -> {
+                    cur[0] = null;
+                    addNotice("The offline model only described the change; asking it to write the code ...");
+                    status.setText("OFFLINE: " + client.model() + " is writing the code ...");
+                });
+                second = client.chat(more, null, stream);
+            }
+            String bad = second != null || "length".equals(first.doneReason) ? null
+                    : OfflineHelper.searchProblem(p, answer.toString());
+            if (r.edit && bad != null) {
+                // the SEARCH lines of a long file were not copied exactly: show the problem and ask once more
+                List<Map<String, Object>> more = new ArrayList<>(p.messages);
+                more.add(Json.obj("role", "assistant", "content", answer.toString()));
+                more.add(Json.obj("role", "user", "content", OfflineHelper.fixSearch(bad)));
+                answer.setLength(0);
+                ui(() -> {
+                    cur[0] = null;
+                    addNotice("The offline model's SEARCH lines did not match the file; asking it to copy them again ...");
+                    status.setText("OFFLINE: " + client.model() + " is writing the change again ...");
+                });
+                second = client.chat(more, null, stream);
+            }
+            final ChatClient.Reply reply = second == null ? first : second;
+            final long millis = first.millis + (second == null ? 0 : second.millis);
+            boolean cut = "length".equals(reply.doneReason);
+            List<String> notes = new ArrayList<>();
+            List<String> done = new ArrayList<>();
+            if (cut) {
+                notes.add("The answer was cut because it reached the length limit of the offline model. Select a smaller "
+                        + "part of the code.");
+            } else if (answer.toString().isBlank()) {
+                notes.add("The offline model gave no answer. Ask again in other words.");
+            }
+            if (r.edit && !cut && OfflineHelper.onlyDescribed(answer.toString())) {
+                notes.add("The offline model did not write the code of the change, so nothing was changed. Open the file "
+                        + "to change, put the cursor in the function (or select the code) and ask again, one change at a "
+                        + "time.");
+            }
+            if (!r.edit && OfflineHelper.asksForChange(r.question)) {
+                notes.add("Ask mode: the offline model only answers. Choose Agent to get the change as a diff you can "
+                        + "accept.");
+            }
+            if (r.edit && !cut) {
+                List<OfflineHelper.Proposal> list = helper.proposals(p, answer.toString(), notes);
+                if (!list.isEmpty()) {
+                    a.tools().journal().begin();
+                    try {
+                        done = helper.apply(list, ApprovalDialog::ask);
+                        if (done.size() < list.size()) {
+                            notes.add((list.size() - done.size()) + " proposed change" + (list.size() - done.size() == 1
+                                    ? " was" : "s were") + " not accepted.");
+                        }
+                    } finally {
+                        ChangeJournal.Turn t = a.tools().journal().end();
+                        ui(() -> {
+                            if (current == runFor) {
+                                addTurn(t);
+                            }
+                        });
+                    }
+                }
+            }
+            if (!inHistory) {
+                a.history().add(Json.obj("role", "user", "content", r.question));
+            }
+            // the label is not part of the answer: the online AI would copy it into its own answers
+            a.history().add(Json.obj("role", "assistant", "content", described.isEmpty() ? answer.toString()
+                    : described + "\n\n" + answer));
+            offlineNote = "(Note from the IDE: while there was no connection, a small offline model answered before this. "
+                    + "Its answers may be wrong; check them." + (done.isEmpty() ? "" : " It changed "
+                    + String.join(", ", done) + ".") + ")";
+            final String time = String.format(Locale.ROOT, "%.0f s", millis / 1000.0);
+            ui(() -> {
+                notes.forEach(this::addNotice);
+                status.setText("OFFLINE · " + client.model() + " · " + k(reply.promptTokens) + " in / "
+                        + k(reply.outputTokens) + " out · " + time);
+                if (current == runFor) {
+                    saveChat();
+                }
+            });
+        } catch (ChatClient.CancelledException ex) {
+            ui(() -> {
+                addNotice("Stopped.");
+                status.setText("Stopped.");
+            });
+        } catch (ChatClient.UnreachableException ex) {
+            ui(() -> {
+                addError(builtin ? "The built-in runner stopped. Ask again to start it. " + ex.getMessage()
+                        : "Ollama does not answer at " + Settings.offlineUrl() + ". Start Ollama and ask again, or choose the "
+                        + "built-in runner, which needs no Ollama, in [the settings](jrbrain:options).");
+                status.setText("OFFLINE: no answer.");
+            });
+        } catch (IOException | Workspace.ToolError | RuntimeException ex) {
+            ui(() -> {
+                addError("Offline model: " + ex.getMessage());
+                status.setText("Error.");
+            });
+        } finally {
+            formClient = null;
+            if (acquired) {
+                Settings.runner().release();
+            }
+            ui(() -> {
+                if (current == runFor) {
+                    setBusy(false);
+                }
+            });
+        }
+    }
+
+    /** The provider failed: continue offline (automatic) or offer it. Returns true when the question was answered. */
+    private void outage(Agent a, OfflineHelper.Request r, Choice runFor, IOException ex) {
+        boolean noConnection = ex instanceof ChatClient.UnreachableException;
+        if (Settings.offlineMode().equals(Settings.OFFLINE_AUTO)) {
+            offline = true;
+            offlineProbe = noConnection;
+            ui(() -> {
+                addNotice(Settings.describe(Settings.provider()) + " is not available (" + ex.getMessage() + ") Working "
+                        + "OFFLINE with " + Settings.offlineModel() + "; check its answers." + (noConnection ? " The "
+                        + "provider is used again when the connection is back." : " Clear \"Work offline\" to try the "
+                        + "provider again."));
+                updateTools();
+                updatePrivacyLabel();
+            });
+            runOffline(a, r, runFor, true);
+        } else {
+            ui(() -> {
+                if (current == runFor) {
+                    pendingOffline = r;
+                    Entry e = new Entry(Entry.Kind.ACTION, "offline");
+                    e.detail = Settings.offlineModel() + " on this PC answers this question; nothing goes to the internet";
+                    entries.add(e);
+                    dirty = true;
+                }
+            });
+        }
+    }
+
+    // ---------------------------------------------------------------- last Laravel error
+
+    /** Read the newest error of storage/logs, show it, and let the AI fix it. */
+    public void fixLastError() {
+        if (busy) {
+            status.setText("The AI is still working; try again when it is done.");
+            return;
+        }
+        if (current == null || current.root == null) {
+            addError("Choose the Laravel project first (the list at the top).");
+            return;
+        }
+        LaravelLog.Entry e;
+        try {
+            e = LaravelLog.lastError(current.root);
+        } catch (IOException | RuntimeException ex) {
+            addError("Could not read the Laravel log: " + ex.getMessage());
+            return;
+        }
+        if (e == null) {
+            addNotice("There is no error in storage/logs/laravel*.log of " + current.name + ".");
+            return;
+        }
+        // an error the expert knows is fixed without an AI (and without sending it anywhere)
+        try {
+            if (new net.microrepair.jrnetbeansaibrain.core.expert.ErrorFixer(
+                    net.microrepair.jrnetbeansaibrain.core.expert.LaravelProfile.of(current.root, info)).fix(e.message, e.frames) != null) {
+                quick("/expert fix the last error", WorkMode.AGENT);
+                return;
+            }
+        } catch (RuntimeException ignored) {
+            // the AI tries it
+        }
+        JTextArea area = new JTextArea(e.describe(), 16, 90);
+        area.setLineWrap(true);
+        area.setCaretPosition(0);
+        JPanel p = new JPanel(new BorderLayout(0, 6));
+        p.setBorder(BorderFactory.createEmptyBorder(8, 8, 4, 8));
+        p.add(new JLabel("<html>The newest error in " + Markdown.esc(e.file) + " (" + Markdown.esc(e.time) + "). Data values "
+                + "were taken out; remove anything else that should not be sent.<br>OK sends it to "
+                + Markdown.esc(offline ? Settings.offlineModel() + " (offline)" : Settings.describe(Settings.provider()))
+                + ", which looks for the cause and fixes it.</html>"), BorderLayout.NORTH);
+        p.add(new JScrollPane(area), BorderLayout.CENTER);
+        org.openide.DialogDescriptor dd = new org.openide.DialogDescriptor(p, "Fix the last Laravel error");
+        if (DialogDisplayer.getDefault().notify(dd) != org.openide.DialogDescriptor.OK_OPTION || area.getText().isBlank()) {
+            return;
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(.+?\\.php)(?::(\\d+))?").matcher(
+                e.frames.isEmpty() ? "" : e.frames.get(0));
+        if (m.find() && !m.group(1).contains("vendor/")) {
+            errorFile = m.group(1);
+            errorLine = m.group(2) == null ? 1 : Integer.parseInt(m.group(2));
+        }
+        pendingSelection = "";
+        pendingSelectionFile = "";
+        setWorkMode(WorkMode.AGENT);
+        input.setText("Fix this error of my Laravel application. [value] marks a data value that was taken out.\n\n```\n"
+                + area.getText().strip().replace("```", "'''") + "\n```\n\nRead the files it names, find the cause, explain "
+                + "it in one or two sentences, fix it, and check the fix (php -l, a test or a quick command).");
+        send();
+    }
+
+    // ---------------------------------------------------------------- tests
+
+    /** Run the project's tests; when some fail, offer to fix them. */
+    public void runTests() {
+        if (busy) {
+            status.setText("The AI is still working; try again when it is done.");
+            return;
+        }
+        if (current == null || current.root == null) {
+            addError("Choose a project first (the list at the top).");
+            return;
+        }
+        if (TestRunner.command(current.root).isEmpty()) {
+            addError("This project has no Pest or PHPUnit in vendor/bin. Run composer install first.");
+            return;
+        }
+        String risk = TestRunner.databaseRisk(current.root);
+        if (!risk.isEmpty() && !risk.equals(acceptedRisk)) {
+            JButton run = new JButton("Run the tests anyway");
+            JButton cancel = new JButton("Cancel");
+            JTextArea t = new JTextArea(risk, 5, 60);
+            t.setEditable(false);
+            t.setLineWrap(true);
+            t.setWrapStyleWord(true);
+            org.openide.DialogDescriptor dd = new org.openide.DialogDescriptor(new JScrollPane(t),
+                    "The tests can erase your database", true, new Object[] {run, cancel}, cancel,
+                    org.openide.DialogDescriptor.DEFAULT_ALIGN, null, null);
+            if (DialogDisplayer.getDefault().notify(dd) != run) {
+                addNotice("The tests were not run. " + risk);
+                return;
+            }
+            acceptedRisk = risk;
+        }
+        entries.removeIf(e -> e.kind == Entry.Kind.ACTION && "fixtests".equals(e.text.toString()));
+        entries.add(new Entry(Entry.Kind.USER, "Run the tests"));
+        loopStop = false;
+        setBusy(true);
+        dirty = true;
+        final Choice c = current;
+        RP.post(() -> {
+            try {
+                TestRunner.Report r = testStep(c);
+                ui(() -> afterTests(r, c));
+            } finally {
+                ui(() -> {
+                    if (current == c) {
+                        setBusy(false);
+                    }
+                });
+            }
+        });
+    }
+
+    /** The files the last expert answer changed (for running only the tests that use them). */
+    private volatile List<String> lastChanged = List.of();
+    /** The next test run runs every test (the "run all the tests" link). */
+    private volatile boolean allTestsNext;
+
+    /** Worker thread: one test run as a step in the chat; null when it could not start. */
+    private TestRunner.Report testStep(Choice c) {
+        List<String> only = null;
+        if (!allTestsNext && !lastChanged.isEmpty()) {
+            only = TestRunner.affected(c.root, lastChanged);
+        }
+        allTestsNext = false;
+        final List<String> files = only == null || only.isEmpty() ? null : only;
+        Entry step = formStep(files == null ? "Run the tests" : "Run the " + files.size() + " test file"
+                + (files.size() == 1 ? "" : "s") + " that use the changed files");
+        CommandRunner runner = new CommandRunner();
+        testRunner = runner;
+        try {
+            TestRunner.Report r = TestRunner.run(c.root, runner, 1200, line -> ui(() -> {
+                step.live = line;
+                dirty = true;
+            }), files);
+            if (files != null) {
+                ui(() -> addNotice("Only the tests that use the changed files ran (" + String.join(", ", files)
+                        + "). [Run all the tests](jrbrain:alltests)"));
+            }
+            endStep(step, r.passed(), r.summary() + "\n\n" + r.output.strip() + "\n(" + r.summary() + String.format(
+                    Locale.ROOT, ", %.1f s)", r.seconds));
+            return r;
+        } catch (IOException | RuntimeException ex) {
+            endStep(step, false, String.valueOf(ex.getMessage()));
+            return null;
+        } finally {
+            testRunner = null;
+        }
+    }
+
+    private void afterTests(TestRunner.Report r, Choice c) {
+        if (r == null || current != c) {
+            return;
+        }
+        lastTests = r;
+        status.setText("Tests: " + r.summary() + ".");
+        if (r.stopped) {
+            addNotice("Stopped.");
+        } else if (r.passed()) {
+            addNotice(r.tests == 0 ? "The project has no tests yet. Right-click in a class > AI Brain > Write Tests."
+                    : "All tests pass (" + r.summary() + ").");
+        } else {
+            StringBuilder b = new StringBuilder(r.summary()).append('.');
+            for (int k = 0; k < Math.min(8, r.failures.size()); k++) {
+                b.append(k == 0 ? " " : "; ").append(r.failures.get(k).test);
+            }
+            if (r.failures.size() > 8) {
+                b.append("; ...");
+            }
+            addNotice(b.toString());
+            Entry e = new Entry(Entry.Kind.ACTION, "fixtests");
+            e.detail = "the AI fixes the code and the tests run again, up to " + MAX_ROUNDS + " times";
+            entries.add(e);
+        }
+        dirty = true;
+    }
+
+    private static final int MAX_ROUNDS = 5;
+
+    /** Fix, run the tests, and repeat until they pass, nothing improves, or the developer stops it. */
+    private void fixTests() {
+        if (busy || current == null || lastTests == null || lastTests.passed()) {
+            return;
+        }
+        if (offline) {
+            addNotice("Fixing the tests in a loop needs the online AI. Offline, open the code that fails, put the cursor in "
+                    + "the function, and ask about one failure.");
+            return;
+        }
+        Agent a;
+        try {
+            setWorkMode(WorkMode.AGENT);
+            a = agent();
+        } catch (IOException ex) {
+            addError(ex.getMessage() + " [AI providers](jrbrain:providers)");
+            return;
+        }
+        entries.removeIf(e -> e.kind == Entry.Kind.ACTION && "fixtests".equals(e.text.toString()));
+        entries.add(new Entry(Entry.Kind.USER, "Fix the failing tests"));
+        if (chatId == null) {
+            chatId = ChatStore.newId();
+        }
+        chatQuestions++;
+        a.setMaxSteps(Settings.maxSteps());
+        loopStop = false;
+        looping = true;
+        setBusy(true);
+        dirty = true;
+        final Choice c = current;
+        final TestRunner.Report first = lastTests;
+        final String risk = acceptedRisk;
+        RP.post(() -> {
+            TestRunner.Report rep = first;
+            String why = "";
+            try {
+                for (int round = 1; round <= MAX_ROUNDS; round++) {
+                    final int n = round;
+                    ui(() -> addNotice("Round " + n + " of " + MAX_ROUNDS + "."));
+                    String before = rep.signature();
+                    Agent.Stats st = run(a, testMessage(rep, round), c, WorkMode.AGENT, null);
+                    if (st == null || loopStop || current != c) {
+                        return;
+                    }
+                    if (st.changes == null || st.changes.isEmpty()) {
+                        why = "The AI changed nothing in this round, so the loop stopped.";
+                        break;
+                    }
+                    String now = TestRunner.databaseRisk(c.root);
+                    if (!now.isEmpty() && !now.equals(risk)) {
+                        why = "The tests were not run again. " + now;
+                        break;
+                    }
+                    TestRunner.Report next = testStep(c);
+                    if (next == null || next.stopped || loopStop) {
+                        return;
+                    }
+                    rep = next;
+                    if (rep.passed()) {
+                        break;
+                    }
+                    if (rep.signature().equals(before)) {
+                        why = "The same tests fail in the same way after the fix, so the loop stopped. Look at the changes, "
+                                + "undo them if they do not help, or tell the AI more about what the code should do.";
+                        break;
+                    }
+                    if (round == MAX_ROUNDS) {
+                        why = "Stopped after " + MAX_ROUNDS + " rounds.";
+                    }
+                }
+                final TestRunner.Report last = rep;
+                final String reason = why;
+                ui(() -> {
+                    if (!reason.isEmpty()) {
+                        addNotice(reason);
+                    }
+                    afterTests(last, c);
+                });
+            } finally {
+                looping = false;
+                ui(() -> {
+                    if (current == c) {
+                        setBusy(false);
+                    }
+                });
+            }
+        });
+    }
+
+    private static String testMessage(TestRunner.Report r, int round) {
+        return (round == 1 ? "The project's tests were run and " : "The tests were run again after your changes and ")
+                + (r.broken.isEmpty() ? r.failures.size() + " of " + r.tests + " fail" : "could not finish")
+                + ":\n\n```\n" + r.describe(9000).replace("```", "'''") + "\n```\n\nFind the cause in the code and fix it. "
+                + "The tests describe what the code should do: do not delete, skip or weaken a test to make it pass. Change "
+                + "a test only when it is clearly wrong, and say why. Do not run the whole test suite; the IDE runs it after "
+                + "your answer. Finish with one or two sentences on the cause and the fix.";
     }
 
     /** Start a turn with a message written by the plugin (shown short, sent in full). */
     private void startTurn(String shown, String message, int maxSteps) {
+        if (offline) {
+            addNotice("This needs the online AI: it has many steps and runs commands. Clear \"Work offline\" when you have "
+                    + "a connection, and ask again.");
+            return;
+        }
         Agent a;
         try {
             a = agent();
@@ -689,7 +2068,7 @@ public final class ChatTopComponent extends TopComponent {
         dirty = true;
         final Choice runFor = current;
         final WorkMode w = work;
-        RP.post(() -> run(a, message, runFor, w));
+        RP.post(() -> run(a, message, runFor, w, null));
     }
 
     private static String who(Agent a) {
@@ -721,16 +2100,17 @@ public final class ChatTopComponent extends TopComponent {
 
     private Agent agent() throws IOException {
         if (agent != null) {
-            if (pendingProvider) {
+            if (pendingProvider && !offline) {
                 agent.setClient(Settings.client());
                 clientProvider = Settings.provider();
                 pendingProvider = false;
             }
             return agent;
         }
-        pendingProvider = false;
+        // offline without a chat yet: the provider's client (and its key) is needed only when back online
+        pendingProvider = offline;
         Workspace ws = new Workspace(current.root);
-        ChatClient client = Settings.client();
+        ChatClient client = offline ? Settings.offlineClient() : Settings.client();
         clientProvider = Settings.provider();
         final Choice c = current;
         java.util.function.Supplier<ProjectInfo> pi = () -> {
@@ -763,7 +2143,13 @@ public final class ChatTopComponent extends TopComponent {
         return agent;
     }
 
-    private void run(Agent a, String msg, Choice runFor, WorkMode mode) {
+    /**
+     * One message to the agent (worker thread).
+     *
+     * @param off the same question for the offline model, or null when it cannot be used for it
+     * @return the totals, or null when it was stopped or failed
+     */
+    private Agent.Stats run(Agent a, String msg, Choice runFor, WorkMode mode, OfflineHelper.Request off) {
         final Entry[] cur = {null};
         final long[] thinkStart = {0};
         Agent.Listener l = new Agent.Listener() {
@@ -888,7 +2274,9 @@ public final class ChatTopComponent extends TopComponent {
             }
         };
         try {
-            Agent.Stats st = a.send(msg, l);
+            String note = offlineNote;
+            offlineNote = null;
+            Agent.Stats st = a.send(note == null ? msg : msg + "\n\n" + note, l);
             ui(() -> afterMessage(st, runFor));
             if (mode == WorkMode.PLAN) {
                 ui(() -> {
@@ -901,6 +2289,7 @@ public final class ChatTopComponent extends TopComponent {
             ui(() -> status.setText(String.format(Locale.ROOT, "%s · %d step%s · %d tool call%s · %s in / %s out · %.1f s%s",
                     who(a), st.steps, st.steps == 1 ? "" : "s", st.toolCalls, st.toolCalls == 1 ? "" : "s",
                     k(st.promptTokens), k(st.outputTokens), st.millis / 1000.0, st.stepLimit ? " · step limit" : "")));
+            return st;
         } catch (ChatClient.CancelledException ex) {
             ui(() -> {
                 addNotice("Stopped.");
@@ -914,6 +2303,10 @@ public final class ChatTopComponent extends TopComponent {
                 status.setText("Error.");
                 afterMessage(null, runFor);
             });
+            if (off != null && Settings.offlineEnabled() && ChatClient.isOutage(ex)
+                    && clientProvider != Provider.OLLAMA_LOCAL) {
+                outage(a, off, runFor, ex);
+            }
         } catch (RuntimeException ex) {
             ui(() -> {
                 addError("Internal error: " + ex);
@@ -922,11 +2315,12 @@ public final class ChatTopComponent extends TopComponent {
             });
         } finally {
             ui(() -> {
-                if (current == runFor) {
+                if (current == runFor && !looping) {
                     setBusy(false);
                 }
             });
         }
+        return null;
     }
 
     /** After a message (or a stop): what the filter hid, the undo link, REMEMBER notes, and saving the chat. */
@@ -1299,6 +2693,7 @@ public final class ChatTopComponent extends TopComponent {
                     o.detail = "/forms/" + spec.id + " (start the app with php artisan serve if it is not running)";
                     entries.add(o);
                 }
+                customizeLink(spec.id);
                 dirty = true;
             });
             new NbIde().open(c.root.resolve(rel), 1);
@@ -1308,6 +2703,201 @@ public final class ChatTopComponent extends TopComponent {
                 status.setText("Form ready.");
             });
         }
+    }
+
+    // ---------------------------------------------------------------- customize a form
+
+    /** The form of "Customize again" and of the next request. */
+    private String customForm = "";
+
+    /** Tools &gt; AI Brain &gt; Customize a Form...: say in plain words what to change in a generated form. */
+    public void customizeForm() {
+        if (busy) {
+            status.setText("The AI is still working; try again when it is done.");
+            return;
+        }
+        if (current == null || current.root == null) {
+            addError("Choose the Laravel project first (the Project list at the top).");
+            return;
+        }
+        List<String> ids = CustomizeFormDialog.forms(current.root);
+        if (ids.isEmpty()) {
+            addNotice("This project has no form in resources/forms yet. Make one with Tools > AI Brain > Form from "
+                    + "PDF/DOCX.");
+            return;
+        }
+        String open = openFormId();
+        CustomizeFormDialog.Request r = CustomizeFormDialog.show(ids, open.isEmpty() ? customForm : open, offline
+                ? Settings.offlineModel() + " (offline)" : Settings.describe(Settings.provider()));
+        if (r != null) {
+            startCustomize(r.id, r.text);
+        }
+    }
+
+    /** The id of the form JSON in the editor, or "". */
+    private String openFormId() {
+        EditorBridge.State s = EditorBridge.state();
+        if (s == null || s.file() == null || current == null || current.root == null) {
+            return "";
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^resources/forms/([\\w.-]+)\\.json$").matcher(
+                relTo(current.root, s.file()));
+        return m.matches() ? m.group(1) : "";
+    }
+
+    private void startCustomize(String id, String request) {
+        customForm = id;
+        entries.removeIf(e -> e.kind == Entry.Kind.ACTION && (e.text.toString().startsWith("formcustom:")
+                || e.text.toString().equals("formoffline")));
+        entries.add(new Entry(Entry.Kind.USER, "Form " + id + ": " + request));
+        loopStop = false;
+        setBusy(true);
+        dirty = true;
+        final Choice c = current;
+        RP.post(() -> customize(c, id, request));
+    }
+
+    /** Worker thread: ask the AI for the changes, show them, write the form. */
+    private void customize(Choice c, String id, String request) {
+        Path file = c.root.resolve("resources/forms/" + id + ".json");
+        boolean local = offline;
+        boolean acquired = false;
+        Entry step = formStep("The AI works out the changes (" + (local ? "OFFLINE, " + Settings.offlineModel()
+                : Settings.describe(Settings.provider())) + ")");
+        try {
+            String open = new NbIde().openText(file);
+            String text = (open != null ? open : java.nio.file.Files.readString(file)).replace("\r\n", "\n");
+            Map<String, Object> form = Json.parseObjectOrNull(text.startsWith("\uFEFF") ? text.substring(1) : text);
+            if (form == null || !(form.get("sections") instanceof List)) {
+                throw new IOException("resources/forms/" + id + ".json is not a valid form. Fix its JSON first.");
+            }
+            ChatClient client = local ? openOffline() : Settings.client();
+            if (client == null) {
+                endStep(step, false, "No offline model.");
+                return;
+            }
+            acquired = local && Settings.offlineBuiltin();
+            formClient = client;
+            net.microrepair.jrnetbeansaibrain.core.PrivacyGuard.Vault vault = !local
+                    && Settings.privacyOn(Settings.provider(), client)
+                    ? new net.microrepair.jrnetbeansaibrain.core.PrivacyGuard.Vault() : null;
+            net.microrepair.jrnetbeansaibrain.core.forms.FormCustomizer.Result r =
+                    net.microrepair.jrnetbeansaibrain.core.forms.FormCustomizer.customize(client, form, request, vault,
+                            Settings.privateWords(c.root), local ? 12_000 : 60_000, msg -> ui(() -> {
+                                step.live = msg;
+                                status.setText((local ? "OFFLINE: " : "") + msg);
+                                dirty = true;
+                            }));
+            endStep(step, !r.changes.isEmpty(), r.changes.isEmpty() ? "Nothing was changed." : String.join("\n", r.changes));
+            if (!r.privacy.isEmpty()) {
+                ui(() -> addNotice("Privacy filter: " + r.privacy + " replaced by placeholders before sending."));
+            }
+            if (r.changes.isEmpty()) {
+                ui(() -> {
+                    addNotice("The form was not changed: it is already like that, or the AI did not find the field. Use the "
+                            + "field's label or name, and ask for one thing at a time.");
+                    r.notes.forEach(this::addNotice);
+                    customizeLink(id);
+                });
+                return;
+            }
+            String after = net.microrepair.jrnetbeansaibrain.core.forms.FormSchema.pretty(r.form);
+            StringBuilder why = new StringBuilder(local ? "OFFLINE model: check this with care.\n" : "");
+            r.changes.forEach(x -> why.append("- ").append(x).append('\n'));
+            r.notes.forEach(x -> why.append("! ").append(x).append('\n'));
+            Gate.Decision d = ApprovalDialog.ask(new Gate.Change(Gate.Kind.EDIT, "resources/forms/" + id + ".json", text, after,
+                    "", why.toString().strip(), false));
+            if (!d.allowed) {
+                ui(() -> {
+                    addNotice("The changes were not accepted; the form is as it was.");
+                    customizeLink(id);
+                });
+                return;
+            }
+            String now = new NbIde().openText(file);
+            if (!(now != null ? now : java.nio.file.Files.readString(file)).replace("\r\n", "\n").equals(text)) {
+                throw new IOException("The form changed while the AI was working, so it was not touched. Ask again.");
+            }
+            ChangeJournal j = new ChangeJournal(c.root, Settings::gitCheckpoint);
+            j.numberFrom(100_000 + (++formTurns) * 10);
+            j.begin();
+            ChangeJournal.Turn t;
+            try {
+                net.microrepair.jrnetbeansaibrain.core.forms.LaravelFormKit.writeText(c.root, file, after, j, new NbIde());
+            } finally {
+                t = j.end();
+            }
+            ui(() -> {
+                if (current != c) {
+                    return;
+                }
+                addTurn(t);
+                addNotice("The form " + id + " was changed: " + String.join("; ", r.changes) + ".");
+                r.notes.forEach(this::addNotice);
+                if (net.microrepair.jrnetbeansaibrain.core.forms.LaravelFormKit.installed(c.root)) {
+                    Entry o = new Entry(Entry.Kind.ACTION, "formopen:" + id);
+                    o.detail = "/forms/" + id + " (reload the page if it is open)";
+                    entries.add(o);
+                }
+                customizeLink(id);
+            });
+        } catch (ChatClient.CancelledException ex) {
+            endStep(step, false, "Stopped; the form is as it was.");
+        } catch (IOException | RuntimeException ex) {
+            endStep(step, false, String.valueOf(ex.getMessage()));
+            if (!local && ex instanceof IOException && Settings.offlineEnabled() && ChatClient.isOutage((IOException) ex)
+                    && formClient != null && Settings.provider() != Provider.OLLAMA_LOCAL) {
+                customOffline(c, id, request, (IOException) ex);
+            } else {
+                ui(() -> addError("The form was not changed: " + ex.getMessage()));
+            }
+        } finally {
+            formClient = null;
+            if (acquired) {
+                Settings.runner().release();
+            }
+            ui(() -> {
+                if (current == c) {
+                    setBusy(false);
+                    status.setText("Form done.");
+                }
+            });
+        }
+    }
+
+    /** The provider is not available: use the local model for the same request (automatic) or offer it. */
+    private void customOffline(Choice c, String id, String request, IOException ex) {
+        boolean auto = Settings.offlineMode().equals(Settings.OFFLINE_AUTO);
+        ui(() -> addNotice(Settings.describe(Settings.provider()) + " is not available (" + ex.getMessage() + ")"
+                + (auto ? " Working OFFLINE with " + Settings.offlineModel() + "." : "")));
+        if (auto) {
+            offline = true;
+            offlineProbe = ex instanceof ChatClient.UnreachableException;
+            ui(() -> {
+                updateTools();
+                updatePrivacyLabel();
+            });
+            customize(c, id, request);
+            return;
+        }
+        ui(() -> {
+            if (current == c) {
+                customRequest = request;
+                Entry e = new Entry(Entry.Kind.ACTION, "formoffline");
+                e.detail = Settings.offlineModel() + " on this PC makes this change; nothing goes to the internet";
+                entries.add(e);
+                dirty = true;
+            }
+        });
+    }
+
+    private String customRequest = "";
+
+    private void customizeLink(String id) {
+        Entry e = new Entry(Entry.Kind.ACTION, "formcustom:" + id);
+        e.detail = "say in plain words what to change: fields, labels, choices, conditions, order";
+        entries.add(e);
+        dirty = true;
     }
 
     /** Remember a turn for "Undo these changes" (also used by the form steps). */
@@ -1387,13 +2977,17 @@ public final class ChatTopComponent extends TopComponent {
             return;
         }
         final Choice c = current;
+        boolean form = entries.stream().anyMatch(e -> e.kind == Entry.Kind.ACTION && "formmigrate".equals(e.text
+                .toString()));
         NotifyDescriptor.Confirmation q = new NotifyDescriptor.Confirmation("Run php artisan migrate --no-interaction in "
-                + c.root + "?\n\nIt creates the form_submissions table (and runs any other new migrations of the "
-                + "project).", "Run php artisan migrate", NotifyDescriptor.OK_CANCEL_OPTION);
+                + c.root + "?\n\n" + (form ? "It creates the form_submissions table (and runs any other new migrations "
+                + "of the project)." : "It runs the new migrations of the project."), "Run php artisan migrate",
+                NotifyDescriptor.OK_CANCEL_OPTION);
         if (DialogDisplayer.getDefault().notify(q) != NotifyDescriptor.OK_OPTION) {
             return;
         }
-        entries.removeIf(e -> e.kind == Entry.Kind.ACTION && "formmigrate".equals(e.text.toString()));
+        entries.removeIf(e -> e.kind == Entry.Kind.ACTION && ("formmigrate".equals(e.text.toString())
+                || "taskmigrate".equals(e.text.toString())));
         setBusy(true);
         Entry step = formStep("Run php artisan migrate --no-interaction");
         RP.post(() -> {
@@ -1492,6 +3086,15 @@ public final class ChatTopComponent extends TopComponent {
         if (fc != null) {
             fc.cancel();
         }
+        net.microrepair.jrnetbeansaibrain.core.GuidedAgent ga = guided;
+        if (ga != null) {
+            ga.stop();
+        }
+        loopStop = true;
+        CommandRunner tr = testRunner;
+        if (tr != null) {
+            tr.stop();
+        }
         setBusy(false);
     }
 
@@ -1500,6 +3103,9 @@ public final class ChatTopComponent extends TopComponent {
         sendButton.setText(b ? "Stop" : "Send");
         projectBox.setEnabled(!b);
         newProjectButton.setEnabled(!b);
+        errorButton.setEnabled(!b);
+        testsButton.setEnabled(!b);
+        offlineBox.setEnabled(!b);
     }
 
     // ---------------------------------------------------------------- new project
@@ -1611,6 +3217,7 @@ public final class ChatTopComponent extends TopComponent {
                 ignoreProjectEvents = false;
                 current = c;
                 info = ProjectInfo.detect(folder, nbType);
+                updateTools();
                 headline.setText(info.headline() + " · " + Settings.describe(Settings.provider()));
                 setWorkMode(WorkMode.AGENT);
                 modeBox.setSelectedItem(r.auto ? Gate.Mode.FULL_AUTO : Gate.Mode.ASK);
@@ -1665,8 +3272,13 @@ public final class ChatTopComponent extends TopComponent {
                     + "the editor &gt; <b>AI Brain</b> for Fix with AI, Explain, Add Comments, Write Tests and "
                     + "Optimize. The <b>privacy filter</b> keeps personal data, PHI and secrets out of what goes to "
                     + "cloud providers. Tools &gt; AI Brain &gt; <b>Form from PDF/DOCX</b> turns a paper form into a "
-                    + "dynamic Laravel form.</p><p class='dim'>Enter sends · Shift+Enter new line · Ctrl+Alt+Shift+B opens "
-                    + "this window · click a file name to open it.</p></div>");
+                    + "dynamic Laravel form.</p><p class='dim'><b>Fix last error</b> reads the newest error of the "
+                    + "Laravel log; <b>Run tests</b> runs Pest or PHPUnit and can fix what fails; <b>Work offline</b> "
+                    + "uses a small model on this PC when there is no internet; offline, <a href='jrbrain:help:experts'>Laravel "
+                    + "experts</a> write CRUD pages, new fields, reviews and fixes without any AI (or ask <b>/expert ...</b>)."
+                    + "</p><p class='dim'>Enter sends · Shift+Enter new line · Ctrl+Alt+Shift+B opens "
+                    + "this window · click a file name to open it · <a href='jrbrain:help'>Help</a> explains every feature."
+                    + "</p></div>");
         }
         for (int k = 0; k < entries.size(); k++) {
             Entry e = entries.get(k);
@@ -1750,6 +3362,12 @@ public final class ChatTopComponent extends TopComponent {
                         h.append("<div class='action'><a href='jrbrain:").append(Markdown.esc(act))
                                 .append("'>&#9654; Create the form pages in Laravel</a> <span class='dim'>&nbsp;")
                                 .append(Markdown.esc(e.detail)).append("</span></div>");
+                    } else if (act.equals("experttests")) {
+                        h.append("<div class='action'><a href='jrbrain:experttests'>&#9654; Run the tests</a>"
+                                + " <span class='dim'>&nbsp;the project's tests, with the new ones</span></div>");
+                    } else if (act.equals("taskmigrate")) {
+                        h.append("<div class='action'><a href='jrbrain:taskmigrate'>&#9654; Run php artisan migrate</a>"
+                                + " <span class='dim'>&nbsp;runs the new migrations of this task</span></div>");
                     } else if (act.equals("formmigrate")) {
                         h.append("<div class='action'><a href='jrbrain:formmigrate'>&#9654; Run php artisan migrate</a>"
                                 + " <span class='dim'>&nbsp;creates the form_submissions table</span></div>");
@@ -1757,6 +3375,19 @@ public final class ChatTopComponent extends TopComponent {
                         h.append("<div class='action'><a href='jrbrain:").append(Markdown.esc(act))
                                 .append("'>&#8599; Open the form in the browser</a> <span class='dim'>&nbsp;")
                                 .append(Markdown.esc(e.detail)).append("</span></div>");
+                    } else if (act.startsWith("formcustom:")) {
+                        h.append("<div class='action'><a href='jrbrain:").append(Markdown.esc(act))
+                                .append("'>&#9998; Customize this form</a> <span class='dim'>&nbsp;")
+                                .append(Markdown.esc(e.detail)).append("</span></div>");
+                    } else if (act.equals("formoffline")) {
+                        h.append("<div class='action'><a href='jrbrain:formoffline'>&#9654; Continue with the local model</a> "
+                                + "<span class='dim'>&nbsp;").append(Markdown.esc(e.detail)).append("</span></div>");
+                    } else if (act.equals("offline")) {
+                        h.append("<div class='action'><a href='jrbrain:offline'>&#9654; Continue with the local model</a> "
+                                + "<span class='dim'>&nbsp;").append(Markdown.esc(e.detail)).append("</span></div>");
+                    } else if (act.equals("fixtests")) {
+                        h.append("<div class='action'><a href='jrbrain:fixtests'>&#9654; Fix the failing tests</a> "
+                                + "<span class='dim'>&nbsp;").append(Markdown.esc(e.detail)).append("</span></div>");
                     } else if (act.equals("remember")) {
                         h.append("<div class='action'><a href='jrbrain:remember:").append(k)
                                 .append("'>+ Add to the project notes</a> <span class='dim'>&nbsp;")
@@ -1837,11 +3468,41 @@ public final class ChatTopComponent extends TopComponent {
             }
         } else if (desc.equals("jrbrain:execplan")) {
             executePlan();
+        } else if (desc.startsWith("jrbrain:formcustom:")) {
+            customForm = desc.substring("jrbrain:formcustom:".length());
+            customizeForm();
+        } else if (desc.equals("jrbrain:formoffline")) {
+            if (!busy && !customForm.isEmpty() && !customRequest.isBlank()) {
+                setOffline(true, true);
+                startCustomize(customForm, customRequest);
+            }
+        } else if (desc.equals("jrbrain:offline")) {
+            continueOffline();
+        } else if (desc.equals("jrbrain:fixtests")) {
+            fixTests();
         } else if (desc.startsWith("jrbrain:undo:")) {
             undoTurn(desc.substring("jrbrain:undo:".length()));
         } else if (desc.startsWith("jrbrain:formkit:")) {
             installFormKit(desc.substring("jrbrain:formkit:".length()));
         } else if (desc.equals("jrbrain:formmigrate")) {
+            runMigrate();
+        } else if (desc.equals("jrbrain:help") || desc.startsWith("jrbrain:help:")) {
+            HelpWindow.show(desc.startsWith("jrbrain:help:") ? desc.substring("jrbrain:help:".length()) : "");
+        } else if (desc.equals("jrbrain:duplicatepage")) {
+            duplicatePage();
+        } else if (desc.equals("jrbrain:duplicatetab")) {
+            duplicateTab();
+        } else if (desc.equals("jrbrain:alltests")) {
+            allTestsNext = true;
+            runTests();
+        } else if (desc.equals("jrbrain:docs")) {
+            DocsWindow.show(current == null ? null : current.root, "");
+        } else if (desc.equals("jrbrain:dbtable")) {
+            generateFromTable();
+        } else if (desc.equals("jrbrain:experttests")) {
+            entries.removeIf(e -> e.kind == Entry.Kind.ACTION && "experttests".equals(e.text.toString()));
+            runTests();
+        } else if (desc.equals("jrbrain:taskmigrate")) {
             runMigrate();
         } else if (desc.startsWith("jrbrain:formopen:")) {
             openForm(desc.substring("jrbrain:formopen:".length()));
@@ -1921,6 +3582,7 @@ public final class ChatTopComponent extends TopComponent {
 
     private String pendingUndoNote;
     private volatile ChatClient formClient;
+    private volatile net.microrepair.jrnetbeansaibrain.core.GuidedAgent guided;
     private int formTurns;
 
     private void remember(String idx) {

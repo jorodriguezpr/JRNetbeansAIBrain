@@ -28,7 +28,9 @@ import java.util.Locale;
 public enum WorkMode {
     CHAT("Chat", "Answers questions; reads the project, changes nothing"),
     PLAN("Plan", "Explores and writes a step-by-step plan for you to approve; changes nothing"),
-    AGENT("Agent", "Does the work: creates and edits files and runs commands (per the permission list)");
+    AGENT("Agent", "Does the work: creates and edits files and runs commands (per the permission list)"),
+    TASK("Laravel task", "Guided: the plugin plans the task one file per step, the AI writes each file, php -l and "
+            + "the tests check it; every change is asked. Works well with small models");
 
     public final String label;
     public final String tip;

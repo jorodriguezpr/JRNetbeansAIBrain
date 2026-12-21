@@ -104,6 +104,8 @@ public enum Provider {
         public double temperature = 0.3;
         public int idleTimeoutSeconds = 180;
         public int maxTokens = 16000;
+        /** Context of a model that runs in a local Ollama, 0 = the server's default. */
+        public int localContextTokens;
     }
 
     /** A client for this provider. */
@@ -122,7 +124,8 @@ public enum Provider {
                 c = new CopilotBridgeClient(b, Math.max(180, o.idleTimeoutSeconds));
                 break;
             default:
-                c = new OllamaClient(b, apiKey, m, o.think, o.temperature, o.idleTimeoutSeconds);
+                c = new OllamaClient(b, apiKey, m, o.think, o.temperature, o.idleTimeoutSeconds)
+                        .localLimits(this == OLLAMA_LOCAL ? o.localContextTokens : 0, 0, "");
                 break;
         }
         return c.named(label);

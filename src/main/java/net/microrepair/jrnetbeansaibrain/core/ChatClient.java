@@ -41,7 +41,7 @@ import java.util.Map;
  */
 public abstract class ChatClient {
 
-    public static final String VERSION = "0.4.0";
+    public static final String VERSION = "0.8.0";
 
     /** Receives the answer while it streams in. All methods are called on the caller's thread. */
     public interface Stream {
@@ -92,6 +92,47 @@ public abstract class ChatClient {
     /** Handles one line of a streamed answer; returns true when the answer is complete. */
     protected interface LineHandler {
         boolean line(String line) throws IOException;
+    }
+
+    /** The provider could not be reached (no internet, wrong address, server not running). */
+    public static final class UnreachableException extends IOException {
+        public UnreachableException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    /**
+     * True when the provider is not available now (no connection, stalled, too many requests or plan limit, server
+     * error), so the offline model can help; false for mistakes to fix (bad key, unknown model) and for Stop.
+     */
+    public static boolean isOutage(IOException ex) {
+        if (ex instanceof CancelledException) {
+            return false;
+        }
+        if (ex instanceof ApiException) {
+            int s = ((ApiException) ex).status;
+            return s == 429 || s >= 500;
+        }
+        return true;
+    }
+
+    /** A quick look (name lookup and connection only, nothing is sent) whether the server of {@code url} answers. */
+    public static boolean reachable(String url, int timeoutMillis) {
+        try {
+            URI u = URI.create(url);
+            int port = u.getPort() > 0 ? u.getPort() : "http".equalsIgnoreCase(u.getScheme()) ? 80 : 443;
+            try (java.net.Socket s = new java.net.Socket()) {
+                s.connect(new java.net.InetSocketAddress(u.getHost(), port), timeoutMillis);
+                return true;
+            }
+        } catch (IOException | RuntimeException ex) {
+            return false;
+        }
+    }
+
+    /** Context size (tokens) the conversation must fit in, or 0 for the large context of the cloud models. */
+    public int contextTokens() {
+        return 0;
     }
 
     protected final String model;
@@ -235,16 +276,36 @@ public abstract class ChatClient {
 
     /** Send a request; non-200 answers become {@link ApiException} with a readable message. */
     protected HttpResponse<InputStream> send(HttpRequest req) throws IOException {
-        HttpResponse<InputStream> resp;
-        try {
-            resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new CancelledException();
-        } catch (java.net.http.HttpTimeoutException ex) {
-            throw new IOException("No answer from " + host() + " within 60 s.", ex);
-        } catch (java.net.ConnectException ex) {
-            throw new IOException("Cannot connect to " + host() + " (" + ex.getMessage() + ").", ex);
+        HttpResponse<InputStream> resp = null;
+        // sendAsync, so Stop works while a local model is still reading the prompt (no bytes arrive until then)
+        java.util.concurrent.CompletableFuture<HttpResponse<InputStream>> call =
+                http.sendAsync(req, HttpResponse.BodyHandlers.ofInputStream());
+        while (resp == null) {
+            try {
+                resp = call.get(200, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (java.util.concurrent.TimeoutException ex) {
+                if (cancelled) {
+                    call.cancel(true);
+                    throw new CancelledException();
+                }
+            } catch (InterruptedException ex) {
+                call.cancel(true);
+                Thread.currentThread().interrupt();
+                throw new CancelledException();
+            } catch (java.util.concurrent.ExecutionException ex) {
+                Throwable c = ex.getCause();
+                if (c instanceof java.net.http.HttpConnectTimeoutException || c instanceof java.net.ConnectException
+                        || c instanceof java.net.UnknownHostException
+                        || c instanceof java.nio.channels.UnresolvedAddressException) {
+                    throw new UnreachableException("Cannot connect to " + host()
+                            + (c.getMessage() == null ? "" : " (" + c.getMessage() + ")") + ".", c);
+                }
+                if (c instanceof java.net.http.HttpTimeoutException) {
+                    throw new IOException("No answer from " + host() + " within "
+                            + req.timeout().map(Duration::toSeconds).orElse(60L) + " s.", c);
+                }
+                throw c instanceof IOException ? (IOException) c : new IOException(String.valueOf(c), c);
+            }
         }
         int status = resp.statusCode();
         if (status / 100 != 2) {
@@ -257,15 +318,18 @@ public abstract class ChatClient {
         return resp;
     }
 
+    static final int LOCAL_FIRST_ANSWER_SECONDS = 900;
+
     protected HttpRequest.Builder request(String url) {
         return HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(60))
+                // a local model reads the whole prompt before the first byte: minutes on a PC without a GPU
+                .timeout(Duration.ofSeconds(isLocalAddress(url) ? LOCAL_FIRST_ANSWER_SECONDS : 60))
                 .header("User-Agent", "JRNetbeansAIBrain/" + VERSION);
     }
 
     /** GET a JSON object (model lists). */
     protected Map<String, Object> getJson(HttpRequest.Builder rb) throws IOException {
-        HttpResponse<InputStream> resp = send(rb.GET().build());
+        HttpResponse<InputStream> resp = send(rb.timeout(Duration.ofSeconds(20)).GET().build());
         try (InputStream in = resp.body()) {
             Map<String, Object> m = Json.parseObjectOrNull(new String(in.readAllBytes(), StandardCharsets.UTF_8));
             if (m == null) {

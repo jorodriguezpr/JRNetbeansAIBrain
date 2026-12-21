@@ -42,6 +42,13 @@ public final class OpenAiClient extends ChatClient {
     private final double temperature;
     private volatile boolean sendTemperature;
     private volatile boolean sendStreamOptions = true;
+    private int answerTokens;
+
+    /** Longest answer in tokens (max_tokens), 0 = the server's default. */
+    OpenAiClient answerLimit(int tokens) {
+        answerTokens = tokens;
+        return this;
+    }
 
     public OpenAiClient(String baseUrl, String apiKey, String model, double temperature, int idleTimeoutSeconds) {
         super(model, idleTimeoutSeconds);
@@ -170,6 +177,9 @@ public final class OpenAiClient extends ChatClient {
         }
         if (sendTemperature) {
             body.put("temperature", temperature);
+        }
+        if (answerTokens > 0) {
+            body.put("max_tokens", answerTokens);
         }
         if (tools != null && !tools.isEmpty()) {
             body.put("tools", tools);

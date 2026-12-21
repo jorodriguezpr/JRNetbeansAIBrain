@@ -221,6 +221,111 @@ public final class Settings {
                 && ChatClient.isLocalAddress(baseUrl(p)) && !ChatClient.isCloudModelName(model(p));
     }
 
+    // ---------------------------------------------------------------- offline model
+
+    public static final String OFFLINE_OFF = "off";
+    public static final String OFFLINE_ASK = "ask";
+    public static final String OFFLINE_AUTO = "auto";
+
+    /** off | ask | auto: what to do when the AI provider cannot be reached. */
+    public static String offlineMode() {
+        String v = prefs().get("offlineMode", OFFLINE_ASK);
+        return v.equals(OFFLINE_OFF) || v.equals(OFFLINE_AUTO) ? v : OFFLINE_ASK;
+    }
+
+    public static boolean offlineEnabled() {
+        return !offlineMode().equals(OFFLINE_OFF);
+    }
+
+    public static final String ENGINE_OLLAMA = "ollama";
+    public static final String ENGINE_BUILTIN = "builtin";
+
+    /** True = the offline model runs in the plugin's own runner; false = in Ollama. */
+    public static boolean offlineBuiltin() {
+        return ENGINE_BUILTIN.equals(prefs().get("offlineEngine", ENGINE_OLLAMA));
+    }
+
+    public static net.microrepair.jrnetbeansaibrain.core.LocalRunner.Model builtinModel() {
+        return net.microrepair.jrnetbeansaibrain.core.LocalRunner.Model.parse(prefs().get("builtinModel", ""));
+    }
+
+    private static net.microrepair.jrnetbeansaibrain.core.LocalRunner runner;
+
+    /** The plugin's own folder outside NetBeans (built-in runner, models, downloaded Laravel docs). */
+    public static Path localDir() {
+        String base = System.getenv("LOCALAPPDATA");
+        return base == null || base.isBlank() ? Path.of(System.getProperty("user.home"), ".jrnetbeansaibrain")
+                : Path.of(base, "JRNetbeansAIBrain");
+    }
+
+    static {
+        // the downloaded Laravel documentation is used by every offline answer, not only by its window
+        net.microrepair.jrnetbeansaibrain.core.LaravelDocs.setBase(localDir());
+    }
+
+    /** The built-in runner; its files are outside the NetBeans folder, so a new NetBeans version keeps them. */
+    public static synchronized net.microrepair.jrnetbeansaibrain.core.LocalRunner runner() {
+        if (runner == null) {
+            runner = new net.microrepair.jrnetbeansaibrain.core.LocalRunner(localDir(), offlineKeepMinutes());
+        }
+        return runner;
+    }
+
+    private static net.microrepair.jrnetbeansaibrain.core.LocalRunner completionRunner;
+
+    /** A second built-in runner for the inline completions (the small model), so the chat's model keeps running. */
+    public static synchronized net.microrepair.jrnetbeansaibrain.core.LocalRunner completionRunner() {
+        if (completionRunner == null) {
+            completionRunner = new net.microrepair.jrnetbeansaibrain.core.LocalRunner(runner().folder(),
+                    offlineKeepMinutes()).logTo("runner-completion.log");
+        }
+        return completionRunner;
+    }
+
+    /** Inline completions (Alt+\\ in the editor): on by default. */
+    public static boolean aiCompletion() {
+        return prefs().getBoolean("aiCompletion", true);
+    }
+
+    /** The Ollama model of the inline completions. */
+    public static String completionOllamaModel() {
+        String v = prefs().get("completionModel", "").trim();
+        return v.isEmpty() ? "qwen2.5-coder:1.5b" : v;
+    }
+
+    /** The name of the offline model, for messages. */
+    public static String offlineModel() {
+        return offlineBuiltin() ? builtinModel().shortName : offlineOllamaModel();
+    }
+
+    public static String offlineOllamaModel() {
+        String v = prefs().get("offlineModel", "").trim();
+        return v.isEmpty() ? Provider.OLLAMA_LOCAL.defaultModel : v;
+    }
+
+    public static String offlineUrl() {
+        String v = prefs().get("offlineUrl", "").trim();
+        return v.isEmpty() ? Provider.OLLAMA_LOCAL.defaultBaseUrl : v;
+    }
+
+    /** The client of the offline model: small context, short answers, out of memory after 5 minutes. */
+    public static net.microrepair.jrnetbeansaibrain.core.OllamaClient offlineClient() {
+        return offlineClient(offlineUrl(), offlineOllamaModel());
+    }
+
+    public static net.microrepair.jrnetbeansaibrain.core.OllamaClient offlineClient(String url, String model) {
+        net.microrepair.jrnetbeansaibrain.core.OllamaClient c = new net.microrepair.jrnetbeansaibrain.core.OllamaClient(
+                url, "", model, false, 0.2, Math.max(300, idleTimeoutSeconds())).localLimits(8192, 2000,
+                offlineKeepMinutes() + "m");
+        c.named("Offline");
+        return c;
+    }
+
+    /** Context of a local Ollama model used as the normal provider (chat, plan and agent). */
+    public static int localContextTokens() {
+        return Math.max(4096, Math.min(262_144, prefs().getInt("localContextTokens", 16384)));
+    }
+
     /** Save a git stash checkpoint before the first change of a message. */
     public static boolean gitCheckpoint() {
         return prefs().getBoolean("gitCheckpoint", true);
@@ -240,6 +345,27 @@ public final class Settings {
         return prefs().getBoolean("laravelRoutes", false);
     }
 
+    // ---------------------------------------------------------------- 0.8.0
+
+    /** Laravel names in the editor: completion of route/view/config/... names and Ctrl+click on them. */
+    public static boolean laravelEditor() {
+        return prefs().getBoolean("laravelEditor", true);
+    }
+
+    /**
+     * Minutes the offline model stays in memory after an answer (Ollama keep_alive, the built-in runner's idle
+     * stop): the next question then starts at once and reuses what the model already read.
+     */
+    public static int offlineKeepMinutes() {
+        return Math.max(1, Math.min(240, prefs().getInt("offlineKeepMinutes", 15)));
+    }
+
+    /** The PHP command used to read the database structure ("php" = the one on the PATH). */
+    public static String phpCommand() {
+        String v = prefs().get("phpCommand", "").trim();
+        return v.isEmpty() ? "php" : v;
+    }
+
     /** The plugin's folder in the NetBeans user folder (saved chats). */
     public static Path dataDir() {
         String user = System.getProperty("netbeans.user");
@@ -253,6 +379,7 @@ public final class Settings {
         o.temperature = temperature();
         o.idleTimeoutSeconds = idleTimeoutSeconds();
         o.maxTokens = maxOutputTokens();
+        o.localContextTokens = localContextTokens();
         return o;
     }
 
@@ -349,6 +476,37 @@ public final class Settings {
     // ---------------------------------------------------------------- clients
 
     /** A client for the active provider. */
+    /** The model for Laravel tasks (guided agent); "" in the settings = gpt-oss:20b on Ollama Cloud, else the chat's. */
+    public static String taskModel(Provider p) {
+        String v = prefs().get("taskModel", "").trim();
+        if (!v.isEmpty()) {
+            return v;
+        }
+        return p == Provider.OLLAMA_CLOUD ? "gpt-oss:20b" : model(p);
+    }
+
+    /** The second model for Laravel tasks when the first fails; "" in the settings = glm-5.3-flash on Ollama Cloud. */
+    public static String taskFallbackModel(Provider p) {
+        String v = prefs().get("taskFallback", "").trim();
+        if (v.equals("-")) {
+            return "";
+        }
+        return !v.isEmpty() ? v : p == Provider.OLLAMA_CLOUD ? "glm-5.3-flash" : "";
+    }
+
+    /** The fallback client for Laravel tasks, or null (none, or the same model as {@link #taskModel}). */
+    public static ChatClient taskFallbackClient() throws IOException {
+        Provider p = provider();
+        String m = taskFallbackModel(p);
+        return m.isEmpty() || m.equalsIgnoreCase(taskModel(p)) ? null : p.client(baseUrl(p), apiKey(p), m, options());
+    }
+
+    /** The client for Laravel tasks: the chat's provider with {@link #taskModel}. */
+    public static ChatClient taskClient() throws IOException {
+        Provider p = provider();
+        return p.client(baseUrl(p), apiKey(p), taskModel(p), options());
+    }
+
     public static ChatClient client() throws IOException {
         return client(provider());
     }

@@ -74,6 +74,116 @@ public final class AiBrainMenu {
         }
     }
 
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.Task")
+    @ActionRegistration(displayName = "Laravel Task Mode (guided, step by step)")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 230)
+    public static final class Task implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().setWorkMode(WorkMode.TASK);
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.ExpertReviewFile")
+    @ActionRegistration(displayName = "Laravel Expert: Review This File (no AI)")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 235, separatorBefore = 233)
+    public static final class ExpertReviewFile implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().quick("/expert review this file", WorkMode.CHAT);
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.ExpertReviewProject")
+    @ActionRegistration(displayName = "Laravel Expert: Review the Project (no AI)")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 236)
+    public static final class ExpertReviewProject implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().quick("/expert review the project", WorkMode.CHAT);
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.ExpertImproveFile")
+    @ActionRegistration(displayName = "Laravel Expert: Apply the Automatic Fixes to This File")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 237)
+    public static final class ExpertImproveFile implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().quick("/expert improve this file", WorkMode.AGENT);
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.DuplicateTab")
+    @ActionRegistration(displayName = "Laravel Expert: Duplicate a Tab...")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 2375)
+    public static final class DuplicateTab implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().duplicateTab();
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.DuplicatePage")
+    @ActionRegistration(displayName = "Laravel Expert: Duplicate a Page / Form...")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 2376)
+    public static final class DuplicatePage implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().duplicatePage();
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.FromTable")
+    @ActionRegistration(displayName = "Laravel Expert: Generate from a Database Table...")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 2377)
+    public static final class FromTable implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().generateFromTable();
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.MoreGenerators")
+    @ActionRegistration(displayName = "Laravel Expert: More Generators...")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 2378)
+    public static final class MoreGenerators implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().moreGenerators();
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.CheckNames")
+    @ActionRegistration(displayName = "Laravel Expert: Find Wrong Route and View Names")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 2380)
+    public static final class CheckNames implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().quick("/expert check the route and view names", WorkMode.AGENT);
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.LaravelDocs")
+    @ActionRegistration(displayName = "Laravel Docs (offline)...")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 2381)
+    public static final class LaravelDocs implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().openDocs();
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.ExpertVersion")
+    @ActionRegistration(displayName = "Laravel Expert: Version and Upgrade Check")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 238)
+    public static final class ExpertVersion implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().quick("/expert upgrade", WorkMode.CHAT);
+        }
+    }
+
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.NewProject")
     @ActionRegistration(displayName = "New Project with AI...")
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 300, separatorBefore = 250)
@@ -94,9 +204,50 @@ public final class AiBrainMenu {
         }
     }
 
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.CustomizeForm")
+    @ActionRegistration(displayName = "Customize a Form...")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 307)
+    public static final class CustomizeForm implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().customizeForm();
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.FixLastError")
+    @ActionRegistration(displayName = "Fix the Last Laravel Error...")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 330)
+    public static final class FixLastError implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().fixLastError();
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.RunTests")
+    @ActionRegistration(displayName = "Run Tests and Fix")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 340)
+    public static final class RunTests implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().runTests();
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.Offline")
+    @ActionRegistration(displayName = "Work Offline / Online")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 390, separatorBefore = 350)
+    public static final class Offline implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent c = ChatTopComponent.openChat();
+            c.setOffline(!c.isOffline(), false);
+        }
+    }
+
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.Providers")
     @ActionRegistration(displayName = "AI Providers...")
-    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 400, separatorBefore = 350)
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 400)
     public static final class Providers implements ActionListener {
         @Override
         public void actionPerformed(ActionEvent e) {
@@ -117,6 +268,26 @@ public final class AiBrainMenu {
         @Override
         public void actionPerformed(ActionEvent e) {
             OptionsDisplayer.getDefault().open("Advanced/JRAIBrain");
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.Help")
+    @ActionRegistration(displayName = "Help")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 600, separatorBefore = 550)
+    public static final class Help implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            net.microrepair.jrnetbeansaibrain.ui.HelpWindow.show("");
+        }
+    }
+
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.About")
+    @ActionRegistration(displayName = "About JR NetBeans AI Brain")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 610)
+    public static final class About implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            net.microrepair.jrnetbeansaibrain.ui.AboutDialog.show();
         }
     }
 }

@@ -15,3 +15,6 @@ Ollama is a trademark of Ollama, Inc. NetBeans is a trademark of the Apache Soft
 Foundation. Claude is a trademark of Anthropic, PBC. OpenAI and GPT are trademarks of OpenAI.
 Gemini is a trademark of Google LLC. Microsoft Copilot is a trademark of Microsoft Corporation.
 This project is not affiliated with or endorsed by any of them; it only connects to their services.
+
+The optional built-in runner downloads, at the user's request, llama.cpp (MIT License, the ggml authors) and
+Qwen2.5-Coder models (Apache License 2.0, Alibaba Cloud). They are not part of this package.

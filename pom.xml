@@ -28,7 +28,7 @@
 
   <groupId>net.microrepair</groupId>
   <artifactId>jrnetbeansaibrain</artifactId>
-  <version>0.4.0</version>
+  <version>0.8.0</version>
   <packaging>nbm</packaging>
 
   <name>JR NetBeans AI Brain</name>
@@ -66,6 +66,10 @@
     <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-text</artifactId><version>${netbeans.version}</version></dependency>
     <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-windows</artifactId><version>${netbeans.version}</version></dependency>
     <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-editor-lib2</artifactId><version>${netbeans.version}</version></dependency>
+    <!-- 0.8.0: Laravel names in the editor (completion, Ctrl+click) -->
+    <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-editor-completion</artifactId><version>${netbeans.version}</version></dependency>
+    <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-editor-lib</artifactId><version>${netbeans.version}</version></dependency>
+    <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-editor-mimelookup</artifactId><version>${netbeans.version}</version></dependency>
     <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-options-api</artifactId><version>${netbeans.version}</version></dependency>
 
     <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-keyring</artifactId><version>${netbeans.version}</version></dependency>

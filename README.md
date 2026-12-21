@@ -11,8 +11,9 @@ License: Apache 2.0
 
 ## What it does
 
-- **Tools > AI Brain** menu: open the chat, switch Chat / Plan / Agent mode, New Project with AI, AI
-  Providers, Settings, Ask about the selection.
+- **Tools > AI Brain** menu: open the chat, switch Chat / Plan / Agent / Laravel task mode, Laravel Expert, New
+  Project with AI, AI Providers, Settings, **Help** (every feature explained, with topics and search; also the
+  **Help** button in the chat) and **About** (versions, license, third-party software, "Copy details" for support).
 - **Explicit modes**: **Chat** answers and changes nothing; **Plan** explores the project and writes a
   plan (findings, steps with files and commands, checks, risks) that you approve with one click
   ("Carry out this plan in Agent mode"); **Agent** does the work.
@@ -48,9 +49,127 @@ License: Apache 2.0
 - **Laravel facts**: table columns from the migrations and `.env` names (never values) go with the prompt.
 - **REMEMBER notes**: the AI proposes a note, one click adds it to `JRBRAIN.md`.
 
+- **Fix last error** (Laravel): the newest error of `storage/logs`, without its data values, goes to the AI, which fixes it.
+- **Run tests**: Pest or PHPUnit; the AI can fix what fails and the tests run again until they pass (at most 5 rounds).
+  It warns before tests that would erase your development database.
+
+### Laravel task mode (guided agent)
+
+Choose **Laravel task** in the mode list of the chat (or Tools > AI Brain > Laravel Task Mode) and describe the
+change, for example "add a priority field to tasks (low, normal, high), chosen in the forms, shown in the list,
+validated". It is made for small and fast models, which are not reliable as a free agent:
+
+1. **Plan**: the AI gets the list of project files (views with the components and partials they use), the tables
+   from the migrations, your project rules and a few Laravel knowledge cards, and answers with one step per file.
+   The plugin checks the plan against the project (real paths, never edits a migration that exists, new migrations
+   get their date, no secrets or vendor files) and shows it to you: OK or Cancel, and whether to run the tests.
+2. **One file per step**: the AI writes each file with only what that step needs (the file, the files it asked to
+   see, the changes made so far, the matching knowledge cards). Short files are written whole, long ones with
+   SEARCH/REPLACE blocks. php -l and a Blade check run on every answer; problems go back to the AI (at most twice).
+   Every change is a diff you accept or reject.
+3. **Tests**: Pest or PHPUnit run at the end; failures go back to the AI for at most 2 rounds.
+4. A **Run php artisan migrate** link appears when the task added a migration. **Undo** takes back the whole task.
+
+The model is set in Settings, **Model for Laravel tasks** (empty = `gpt-oss:20b` on Ollama Cloud, or the chat's model
+with other providers). When that model fails (does not answer, cannot write a usable plan, gets a file or the test fix
+wrong after a retry), **If it fails, continue with** takes over for the rest of the task (empty = `glm-5.3-flash` on
+Ollama Cloud; `-` = none); the chat says when it switched. When offline, the offline model does the task (slower; use
+the 7B).
+
+**Knowledge cards**: the plugin has 57 Laravel cards (migrations, models, Form Requests, controllers, routes,
+Blade forms, tests, factories, enums, policies, queues, APIs, security, and what differs in Laravel 10 to 13). Add your own in
+`.jrbrain/knowledge/*.md` of the project, one card per `## Title | tags: word, word` heading; they are used before
+the plugin's cards.
+
+### Offline model
+
+When the AI provider cannot be reached, a small model in your local Ollama can help. Install it once while you have
+internet: `ollama pull qwen2.5-coder:7b` (about 4.7 GB on disk, about 5.5 GB of memory while it works). Then in Tools >
+Options > Advanced > AI Brain choose **Ask me**, **Automatic** or **Off**, and press **Check**. The **Work offline** box in the
+chat switches by hand.
+
+**Without Ollama** (64-bit Windows): set **Run it with** to **Built-in runner**, choose the model and press **Install**. The
+plugin downloads llama.cpp and the model once to `%LOCALAPPDATA%\JRNetbeansAIBrain`, and starts and stops them by itself.
+Delete its `models` and `llama.cpp-...` folders to free the space.
+
+It is much weaker than the online models, so it works in another way: the plugin gives it the selected code, the function
+at the cursor, or the files you name, and it answers once. **Choose Agent mode to get changes** (in Ask mode it only
+answers). It can change the code at the cursor, a file you name in the question (for example "add priority to the
+fillable fields in app/Models/Task.php", even when it is not open), or create new files; each change is a diff you accept
+or reject, and Undo works. A long file with no function at the cursor (a Blade view, a config file, up to 24,000 characters)
+is given whole and the model writes only the lines to change; check the diff, the small model sometimes puts new lines
+in the wrong place. Bigger files: select the part to change.
+Ask for one change at a time and name the file: "in StoreTaskRequest, title max 120". It runs no commands and does no work over many files. Without a
+graphics card, expect about half a minute to a minute for a short answer. Nothing goes to the internet.
+
+### Laravel experts: work without an AI (offline)
+
+When the chat works offline, Laravel experts built into the plugin answer first. They write the code themselves, from
+the project's own files, in seconds. They need no AI model; the small local model is asked only when a request names no
+fields. They know Laravel 10, 11, 12 and 13 and follow the project: its version (`casts()` or `$casts`,
+bootstrap/app.php or the kernels), CSS framework (Tailwind, Bootstrap or none), layout, flash message, PHPUnit or Pest,
+and its existing fields.
+
+| Ask (English or Spanish) | What you get |
+|---|---|
+| *crud for products with name, sku unique, price decimal, stock integer default 0, category, status (draft, published; default draft)* | migration, model (casts, relations, defaults), factory, Store/Update Form Requests, controller (no N+1), routes, Blade pages (list, create, edit, detail, form) and feature tests; the related model gets its hasMany |
+| *create an API for orders with ...* | the same with an API controller, JsonResource, routes/api.php and JSON tests |
+| *agrega un campo prioridad (baja, normal, alta; por defecto normal) a tasks* | new migration, model, both Form Requests (or the controller's validate()), the form (a copy of one of your own fields), the list, the detail page, the factory, and the data your tests send |
+| *review the project* / *revisa este archivo* | about 25 rules: SQL injection, mass assignment, CSRF, unescaped output, N+1, queries in loops, env() outside config, dd(), and what changed in Laravel 10 and 11 ($dates, `$this->authorize()`/`validate()`/`middleware()` on the Laravel 11+ base controller, string route actions, removed helpers) |
+| *improve this file* / *mejora el proyecto* | the review plus its automatic fixes, as changes you accept |
+| *upgrade* / *qué versión de Laravel* | the version, PHP needed, code that depends on the version, and the upgrade steps |
+
+Every file is shown as a diff to accept, Undo takes back the whole answer, and links run the migration and the tests.
+Requests the experts do not know (*explain this*, *fix the bug in ...*) go to the local model. Its prompt then gets
+the knowledge cards for the project's Laravel version: 57 built-in cards, plus your own in
+`.jrbrain/knowledge/*.md` (a card can say `| versions: 11+`). The experts also work online with `/expert ...` and
+from Tools > AI Brain > Laravel Expert. In Laravel task mode offline they come before the slow guided agent.
+
+### Duplicate a tab
+
+For Blade pages whose tab bodies are `@include` files: right-click > AI Brain > **Duplicate a Tab...** (also in Tools >
+AI Brain > Laravel Expert, or ask *duplicate a tab* in the chat). You pick the tab, write the new title and a prefix,
+and see a preview. The plugin then writes, without any AI: a new include file with new element ids (nothing repeated),
+the new tab header and pane, a copy of the JavaScript that belongs to the tab (new ids, function and variable names),
+the routes only that tab uses with new URLs and names, copies of their controller methods, and the page's PHP variables
+only that tab uses. Every new block is between BEGIN / END comments; every file is a diff to accept; Undo takes back
+the copy.
+
+### Duplicate a page / form
+
+With a Blade page open: right-click > AI Brain > **Duplicate this Page / Form...** (also Tools > AI Brain > Laravel
+Expert, or *duplicate this form* in the chat). Without any AI, the plugin writes a new view with new element ids, copies
+of the `@include` parts only that page uses (shared layouts and parts stay shared), a copy of the route and controller
+method that open the page (now opening the new one), and the routes and methods only that page uses. Ids a project
+`.js` file uses keep their names. A preview with check boxes comes first; every file is a diff to accept; Undo takes
+back the copy.
+
+### Code faster offline (0.8.0)
+
+Everything here works without an AI and without the internet, unless it says otherwise:
+
+- **Generate from a database table**: pages or a JSON API for a table that already exists in the real database
+  (MySQL/MariaDB, PostgreSQL, SQL Server, SQLite), also one made outside Laravel: the model follows the table
+  (`$table`, `$primaryKey`, `$timestamps`, `$keyType`), the form and rules follow the columns, and foreign keys become
+  relations and selects. The structure is read with the project's own PHP and settings; no rows are read.
+- **Laravel names in the editor**: completion of route, view, config, translation, component, `.env` and column names
+  and validation rules in PHP and Blade files; Ctrl+click opens the controller method, view, config line or component.
+  *Find Wrong Route and View Names* lists names that do not exist and fixes clear typos.
+- **One-click error fixes**: *Fix the Last Laravel Error* fixes the usual errors itself (mass assignment, route/view
+  typos, unknown columns and tables, missing `use`, wrong relation, `?->` for null, `@csrf` for 419, ...); unknown
+  errors still go to the AI.
+- **Laravel docs offline**: the official documentation of your version (downloaded once, about 3 MB) in a search
+  window, and its best section in every offline answer. `/docs ...` in the chat.
+- **More generators**: a relationship on both sides, search/filters/sorting/CSV export on a list page, a policy with
+  permissions (Spatie roles when used), a factory and seeder from a table, feature tests for a controller.
+- **Inline completion**: Alt+\ gives one suggestion of the small local model (Qwen2.5 Coder 1.5B) at the cursor, in
+  1-4 seconds on a normal PC.
+- **Faster local answers**: the model stays loaded and reuses what it already read, a project index finds the files a
+  question is about, and *Run the tests* runs only the tests that use the changed files.
+
 ### Privacy filter: only code goes out
 
-On by default for every provider except a local one (local Ollama, an OpenAI-compatible server on this
+On by default for every provider except a local one (local Ollama with a local model, an OpenAI-compatible server on this
 PC or the LAN); it can also be on for all providers, or off (Tools > Options > Advanced > AI Brain). The
 chat shows "Privacy filter on/off" next to the AI list.
 
@@ -95,6 +214,12 @@ shown as an HTML copy with its fonts, colors, spacing, numbered lists, tables (b
 header and footer, with the inputs in its blank lines, check boxes and empty table cells. Tables of empty boxes
 become repeating rows, and fields that do not apply are dimmed instead of hidden. On a phone a PDF page shrinks
 like a PDF viewer. "Web form" lays the same fields out in sections that adapt to any screen.
+
+**Customize a form.** Tools > AI Brain > **Customize a Form...** (or the link under a new form): write what you want, such as
+"make the e-mail required", "show the insurance company only when they have insurance" or "add a section Vehicle with the
+plate and a photo". You see the list of changes and accept or reject them. It works with the offline model too (use the 7B; the 1.5B often changes the wrong field); ask it for
+one or two things at a time. On a form that looks like its document, the printed text cannot change, and new fields appear
+under the document.
 
 After that, a form is just its JSON: edit it and reload the page. The format is described in
 `resources/forms/README.md`. Scanned PDFs (images only) have no text to read; OCR is not included. The

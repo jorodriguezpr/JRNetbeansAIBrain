@@ -293,6 +293,11 @@ public final class LaravelFormKit {
         return rel;
     }
 
+    /** Write a text file of the project through the journal (and the editor when it is open). */
+    public static void writeText(Path root, Path target, String text, ChangeJournal journal, Ide ide) throws IOException {
+        write(root, target, text, journal, ide);
+    }
+
     /** Write a binary or generated file (page images, the HTML copy of a document) through the journal. */
     static void writeBytes(Path root, Path target, byte[] data, ChangeJournal journal, Ide ide) throws IOException {
         Path norm = target.normalize();

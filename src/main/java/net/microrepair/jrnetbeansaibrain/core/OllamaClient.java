@@ -100,6 +100,72 @@ public final class OllamaClient extends ChatClient {
     }
 
     private volatile Boolean cloud;
+    private int localContext;
+    private int localAnswer;
+    private String keepAlive = "";
+
+    /**
+     * Limits for a model that runs locally (ignored for cloud models).
+     *
+     * @param contextTokens num_ctx, 0 = the server's default
+     * @param answerTokens  longest answer, 0 = no limit
+     * @param keepAlive     how long the model stays in memory after the answer ("5m"), "" = the server's default
+     */
+    public OllamaClient localLimits(int contextTokens, int answerTokens, String keepAlive) {
+        localContext = contextTokens;
+        localAnswer = answerTokens;
+        this.keepAlive = keepAlive == null ? "" : keepAlive;
+        return this;
+    }
+
+    private boolean runsLocally() {
+        return isLocalAddress(endpoint) && !sendsToCloud();
+    }
+
+    @Override
+    public int contextTokens() {
+        return localContext > 0 && runsLocally() ? localContext : 0;
+    }
+
+    /** Chat models that really run on this server: no cloud models, no embedding models. */
+    public List<String> listLocalModels() throws IOException {
+        List<String> out = new ArrayList<>();
+        Object list = getJson(auth(request(base + "/api/tags"))).get("models");
+        if (list instanceof List) {
+            for (Object o : (List<?>) list) {
+                if (o instanceof Map && ((Map<?, ?>) o).get("name") != null) {
+                    Map<?, ?> t = (Map<?, ?>) o;
+                    String n = t.get("name").toString();
+                    Object caps = t.get("capabilities");
+                    boolean chat = caps instanceof List ? ((List<?>) caps).contains("completion") : !n.contains("embed");
+                    if (chat && !isRemote(t) && !isCloudModelName(n)) {
+                        out.add(n);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** True when the server has this model and it runs there. */
+    public boolean installed() throws IOException {
+        return listLocalModels().stream().anyMatch(n -> sameModel(n, model));
+    }
+
+    /** Take the model out of memory now. */
+    public void unload() {
+        try {
+            HttpResponse<InputStream> r = http.send(request(base + "/api/generate")
+                    .timeout(java.time.Duration.ofSeconds(10)).header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(Json.write(Json.obj("model", model, "keep_alive", 0))))
+                    .build(), HttpResponse.BodyHandlers.ofInputStream());
+            r.body().close();
+        } catch (IOException ex) {
+            // the server is gone, and the model with it
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+    }
 
     /**
      * By name, and by what the server says: a copy of a cloud model under another name still has a remote_host.
@@ -193,6 +259,19 @@ public final class OllamaClient extends ChatClient {
                 "options", Json.obj("temperature", temperature));
         if (tools != null && !tools.isEmpty()) {
             body.put("tools", tools);
+        }
+        if ((localContext > 0 || localAnswer > 0 || !keepAlive.isEmpty()) && runsLocally()) {
+            Map<String, Object> o = Json.obj("temperature", temperature);
+            if (localContext > 0) {
+                o.put("num_ctx", localContext);
+            }
+            if (localAnswer > 0) {
+                o.put("num_predict", localAnswer);
+            }
+            body.put("options", o);
+            if (!keepAlive.isEmpty()) {
+                body.put("keep_alive", keepAlive);
+            }
         }
         HttpRequest.Builder rb = auth(request(endpoint)
                 .header("Content-Type", "application/json")

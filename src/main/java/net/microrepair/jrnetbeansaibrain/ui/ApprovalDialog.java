@@ -96,6 +96,10 @@ final class ApprovalDialog {
                 break;
             }
         }
+        if (!c.why.isEmpty()) {
+            body = "<p style='color:" + (dark ? "#ffb74d" : "#9a4a00") + "'><b>" + Markdown.esc(c.why)
+                    .replace("\n", "<br>") + "</b></p>" + body;
+        }
         JLabel title = new JLabel(head);
         title.setFont(title.getFont().deriveFont(Font.BOLD));
         p.add(title, BorderLayout.NORTH);
@@ -116,7 +120,7 @@ final class ApprovalDialog {
         JButton all = new JButton(c.kind == Gate.Kind.COMMAND ? "Allow all commands in this chat"
                 : "Accept all edits in this chat");
         JButton reject = new JButton("Reject");
-        Object[] options = c.dangerous || c.kind == Gate.Kind.DELETE ? new Object[] {accept, reject}
+        Object[] options = c.dangerous || !c.why.isEmpty() || c.kind == Gate.Kind.DELETE ? new Object[] {accept, reject}
                 : new Object[] {accept, all, reject};
         DialogDescriptor dd = new DialogDescriptor(p, "AI Brain - " + c.title(), true, options, accept,
                 DialogDescriptor.DEFAULT_ALIGN, null, null);
