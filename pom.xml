@@ -28,7 +28,7 @@
 
   <groupId>net.microrepair</groupId>
   <artifactId>jrnetbeansaibrain</artifactId>
-  <version>0.8.0</version>
+  <version>0.9.0</version>
   <packaging>nbm</packaging>
 
   <name>JR NetBeans AI Brain</name>

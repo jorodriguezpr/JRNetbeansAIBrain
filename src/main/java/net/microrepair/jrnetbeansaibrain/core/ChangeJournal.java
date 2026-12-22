@@ -122,6 +122,27 @@ public final class ChangeJournal {
             return !ops.isEmpty();
         }
 
+        /** The text a file had before this turn first changed it; null when the turn created it or never wrote it. */
+        public String before(String relPath) {
+            for (Op o : ops) {
+                if (o instanceof FileOp && rel(root, ((FileOp) o).path).equals(relPath)) {
+                    byte[] b = ((FileOp) o).before;
+                    return b == null ? null : new String(b, java.nio.charset.StandardCharsets.UTF_8);
+                }
+            }
+            return null;
+        }
+
+        /** Whether the turn created this file (it did not exist before). */
+        public boolean created(String relPath) {
+            for (Op o : ops) {
+                if (o instanceof FileOp && rel(root, ((FileOp) o).path).equals(relPath)) {
+                    return ((FileOp) o).before == null;
+                }
+            }
+            return false;
+        }
+
         public boolean isEmpty() {
             return ops.isEmpty() && !commands;
         }

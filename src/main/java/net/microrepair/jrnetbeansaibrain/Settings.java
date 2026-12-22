@@ -476,22 +476,22 @@ public final class Settings {
     // ---------------------------------------------------------------- clients
 
     /** A client for the active provider. */
-    /** The model for Laravel tasks (guided agent); "" in the settings = gpt-oss:20b on Ollama Cloud, else the chat's. */
+    /** The model for Laravel tasks (guided agent); "" in the settings = the chat's model (glm-5.3-flash by default). */
     public static String taskModel(Provider p) {
         String v = prefs().get("taskModel", "").trim();
         if (!v.isEmpty()) {
             return v;
         }
-        return p == Provider.OLLAMA_CLOUD ? "gpt-oss:20b" : model(p);
+        return model(p);
     }
 
-    /** The second model for Laravel tasks when the first fails; "" in the settings = glm-5.3-flash on Ollama Cloud. */
+    /** The second model for Laravel tasks when the first fails; "" in the settings = {@link #strongModel}. */
     public static String taskFallbackModel(Provider p) {
         String v = prefs().get("taskFallback", "").trim();
         if (v.equals("-")) {
             return "";
         }
-        return !v.isEmpty() ? v : p == Provider.OLLAMA_CLOUD ? "glm-5.3-flash" : "";
+        return !v.isEmpty() ? v : strongModel(p);
     }
 
     /** The fallback client for Laravel tasks, or null (none, or the same model as {@link #taskModel}). */
@@ -505,6 +505,55 @@ public final class Settings {
     public static ChatClient taskClient() throws IOException {
         Provider p = provider();
         return p.client(baseUrl(p), apiKey(p), taskModel(p), options());
+    }
+
+    // ---------------------------------------------------------------- 0.9.0: online speed and accuracy
+
+    /** Give the AI the models, columns, routes and files of the request before its first step: on by default. */
+    public static boolean autoContext() {
+        return prefs().getBoolean("autoContext", true);
+    }
+
+    /** Most characters of file text the IDE adds to one request (about a quarter as many tokens). */
+    public static int autoContextChars() {
+        return Math.max(4_000, Math.min(120_000, prefs().getInt("autoContextChars", 30_000)));
+    }
+
+    /** After the AI changes files in Agent mode: check syntax, names and the affected tests, and let it fix. */
+    public static boolean autoCheck() {
+        return prefs().getBoolean("autoCheck", true);
+    }
+
+    /** How many times the AI may fix what the automatic check found (0 = only report it). */
+    public static int checkRounds() {
+        return Math.max(0, Math.min(5, prefs().getInt("checkRounds", 2)));
+    }
+
+    /** Laravel requests that a template covers (CRUD, field, relationship, policy, ...) are made without AI. */
+    public static boolean templatesFirst() {
+        return prefs().getBoolean("templatesFirst", true);
+    }
+
+    /**
+     * The model that takes over only after a failure (a fix round that did not pass the check, a failed Laravel task
+     * step); everything else uses the chat's model. "" in the settings = kimi-k2.7-code on Ollama Cloud and through
+     * jrbtbrain, none for others; "-" = never switch.
+     */
+    public static String strongModel(Provider p) {
+        String v = prefs().get("strongModel", "").trim();
+        if (v.equals("-")) {
+            return "";
+        }
+        if (!v.isEmpty()) {
+            return v;
+        }
+        return p == Provider.OLLAMA_CLOUD || p == Provider.JRBTBRAIN ? "kimi-k2.7-code" : "";
+    }
+
+    /** The strong model's client, or null (none, or it is already the chat's model). */
+    public static ChatClient strongClient(Provider p) throws IOException {
+        String m = strongModel(p);
+        return m.isEmpty() || m.equalsIgnoreCase(model(p)) ? null : p.client(baseUrl(p), apiKey(p), m, options());
     }
 
     public static ChatClient client() throws IOException {

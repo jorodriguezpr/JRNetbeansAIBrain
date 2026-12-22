@@ -70,9 +70,9 @@ validated". It is made for small and fast models, which are not reliable as a fr
 3. **Tests**: Pest or PHPUnit run at the end; failures go back to the AI for at most 2 rounds.
 4. A **Run php artisan migrate** link appears when the task added a migration. **Undo** takes back the whole task.
 
-The model is set in Settings, **Model for Laravel tasks** (empty = `gpt-oss:20b` on Ollama Cloud, or the chat's model
-with other providers). When that model fails (does not answer, cannot write a usable plan, gets a file or the test fix
-wrong after a retry), **If it fails, continue with** takes over for the rest of the task (empty = `glm-5.3-flash` on
+The model is set in Settings, **Model for Laravel tasks** (empty = the chat's model, `glm-5.3-flash` by
+default). When that model fails (does not answer, cannot write a usable plan, gets a file or the test fix
+wrong after a retry), **If it fails, continue with** takes over for the rest of the task (empty = `kimi-k2.7-code` on
 Ollama Cloud; `-` = none); the chat says when it switched. When offline, the offline model does the task (slower; use
 the 7B).
 
@@ -143,6 +143,17 @@ of the `@include` parts only that page uses (shared layouts and parts stay share
 method that open the page (now opening the new one), and the routes and methods only that page uses. Ids a project
 `.js` file uses keep their names. A preview with check boxes comes first; every file is a diff to accept; Undo takes
 back the copy.
+
+### Faster and more exact online answers (0.9.0)
+
+- **Project context**: the AI gets the models, columns, routes and files of each request before its first step, so it
+  starts working at once and does not invent names (a typical question: 1 step instead of 4, half the time).
+- **Automatic check**: after the AI changes files in Agent mode, syntax, route/view names and the affected tests are
+  checked, and the AI fixes what fails.
+- **Templates first**: CRUD, fields, relationships, policies, factories, list tools and tests are made by templates
+  without AI, also online.
+- **Small edits** for long files. One fast model (glm-5.3-flash) does everything; a second one (kimi-k2.7-code) takes
+  over only when a fix still fails the check.
 
 ### Code faster offline (0.8.0)
 

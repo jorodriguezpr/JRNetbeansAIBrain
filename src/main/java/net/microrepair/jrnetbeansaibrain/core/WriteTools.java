@@ -336,8 +336,12 @@ final class WriteTools {
             }
             apply(p, content, raw);
             int lines = Diff.split(content).length;
+            String hint = exists && before.length() > 6_000
+                    && Math.abs(content.length() - before.length()) < before.length() / 4
+                    ? " Next time use edit_file for a change to a long file: sending the whole file again is slow and "
+                    + "can lose code." : "";
             return (exists ? "Replaced " + t.ws.rel(p) + " (" + stats(before, content) + ")"
-                    : "Created " + t.ws.rel(p) + " (" + lines + " lines)") + check(p, content);
+                    : "Created " + t.ws.rel(p) + " (" + lines + " lines)") + check(p, content) + hint;
         }
     }
 

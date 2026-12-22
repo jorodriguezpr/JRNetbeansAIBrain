@@ -54,6 +54,9 @@ import javax.swing.text.html.HTMLEditorKit;
 import javax.swing.text.html.StyleSheet;
 import net.microrepair.jrnetbeansaibrain.Settings;
 import net.microrepair.jrnetbeansaibrain.core.Agent;
+import net.microrepair.jrnetbeansaibrain.core.AutoContext;
+import net.microrepair.jrnetbeansaibrain.core.Verifier;
+import net.microrepair.jrnetbeansaibrain.core.expert.LaravelIndex;
 import net.microrepair.jrnetbeansaibrain.core.ChangeJournal;
 import net.microrepair.jrnetbeansaibrain.core.ChatStore;
 import net.microrepair.jrnetbeansaibrain.core.Json;
@@ -199,6 +202,8 @@ public final class ChatTopComponent extends TopComponent {
     private int errorLine;
     /** "Fix the failing tests" is running: several AI turns and test runs. */
     private volatile boolean looping;
+    /** Files the automatic context already gave the AI in this chat (path -> hash of the text then). */
+    private final Map<String, Integer> sentContext = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile boolean loopStop;
     private volatile CommandRunner testRunner;
     private TestRunner.Report lastTests;
@@ -755,6 +760,8 @@ public final class ChatTopComponent extends TopComponent {
             return;
         }
         final boolean expertCommand = q.matches("(?is)^/expert\\b.*");
+        final String editorRel = es != null && es.file() != null && Path.of(es.file()).toAbsolutePath().startsWith(root)
+                ? relTo(root, es.file()) : "";
         RP.post(() -> {
             if (expertCommand || w == WorkMode.TASK && offline) {
                 // the Laravel experts: always for "/expert ...", and first for a Laravel task when offline
@@ -781,6 +788,29 @@ public final class ChatTopComponent extends TopComponent {
                     return;
                 }
             }
+            if (!offline && !expertCommand && (w == WorkMode.AGENT || w == WorkMode.TASK) && Settings.templatesFirst()
+                    && java.nio.file.Files.isRegularFile(runFor.root.resolve("artisan"))
+                    && runExpert(a, runFor, q, off.file, true, false, false, TEMPLATE_KINDS)) {
+                // 0.9.0: a Laravel template made it (no AI); the AI only does what the request asks beyond it
+                List<String> made = lastChanged;
+                if (made.isEmpty() || !MORE_THAN_TEMPLATE.matcher(q).find()) {
+                    ui(() -> {
+                        if (current == runFor) {
+                            setBusy(false);
+                        }
+                    });
+                    return;
+                }
+                String rest = "My last request is only partly done: the IDE's Laravel templates made " + String.join(", ", made)
+                        + ". Do the rest of that request now. Do not redo or rewrite what the templates made.";
+                if (w == WorkMode.TASK) {
+                    runTask(a, runFor, q + "\n\n(Already done by the IDE's templates: " + String.join(", ", made)
+                            + ". Plan only what is still missing.)");
+                } else {
+                    runOnline(a, rest, runFor, w, null, q, editorRel);
+                }
+                return;
+            }
             if (w == WorkMode.TASK) {
                 runTask(a, runFor, q);
             } else if (offline && off.edit && !formId.isEmpty() && off.selection.isBlank()) {
@@ -790,9 +820,180 @@ public final class ChatTopComponent extends TopComponent {
                     && backOnline(a))) {
                 runOffline(a, off, runFor, false);
             } else {
-                run(a, msg.toString(), runFor, w, off);
+                runOnline(a, msg.toString(), runFor, w, off, q, editorRel);
             }
         });
+    }
+
+    // ---------------------------------------------------------------- 0.9.0: context, model choice, checks
+
+    /** The template kinds that are used before the online AI (only when they produce changes). */
+    private static final java.util.Set<String> TEMPLATE_KINDS = java.util.Set.of("crud", "field", "relation", "list",
+            "policy", "factory", "tests");
+    /** A request that asks for more than one thing: after a template, the AI does the rest. */
+    private static final java.util.regex.Pattern MORE_THAN_TEMPLATE = java.util.regex.Pattern.compile("(?iu)(;|\\n|"
+            + "\\b(?:then|also|luego|despu[eé]s|adem[aá]s|tambi[eé]n)\\b|\\b(?:and|y)\\s+(?:show|display|send|validate|"
+            + "export|print|email|notify|calculate|update|use|make|create|add|change|put|muestra|mostrar|env[ií]a|valida|"
+            + "exporta|imprime|calcula|actualiza|usa|crea|agrega|cambia|pon)\\b)");
+
+    /**
+     * One online request with the chat's model: the IDE's context goes with it, and in Agent mode
+     * the changes are checked (syntax, names, affected tests) and sent back to the AI until they pass.
+     */
+    private void runOnline(Agent a, String msg, Choice runFor, WorkMode w, OfflineHelper.Request off, String question,
+            String editorRel) {
+        ChatClient chatClient = a.client();
+        looping = true;
+        try {
+            String full = msg;
+            if (Settings.autoContext() && runFor.root != null && w != WorkMode.TASK) {
+                ui(() -> status.setText("Reading the project for the AI ..."));
+                try {
+                    LaravelIndex x = java.nio.file.Files.isRegularFile(runFor.root.resolve("artisan"))
+                            ? LaravelEditor.fresh(runFor.root) : null;
+                    int budget = Settings.autoContextChars();
+                    if (chatClient.contextTokens() > 0) {
+                        budget = Math.min(budget, chatClient.contextTokens()); // a local model: about a third of it
+                    }
+                    AutoContext.Result ctx = AutoContext.build(a.tools(), x, question, editorRel, sentContext,
+                            a.privacyActive(), budget);
+                    if (!ctx.isEmpty()) {
+                        full = msg + "\n\n" + ctx.text;
+                        final String sum = ctx.summary();
+                        if (!sum.isEmpty()) {
+                            ui(() -> addNotice("Project context for the AI: " + sum + " (" + ctx.millis + " ms)"
+                                    + (ctx.files.isEmpty() ? "" : ": " + String.join(", ", ctx.files)) + "."));
+                        }
+                    }
+                } catch (RuntimeException ex) {
+                    ui(() -> addNotice("The project context could not be read (" + ex.getMessage() + "); the AI reads "
+                            + "the files itself."));
+                }
+            }
+            Agent.Stats st = run(a, full, runFor, w, off);
+            if (st != null && w == WorkMode.AGENT && !offline && Settings.autoCheck() && st.changes != null
+                    && st.changes.hasChanges()) {
+                checkLoop(a, st, runFor);
+            }
+        } finally {
+            if (a.client() != chatClient && !offline) {
+                a.setClient(chatClient);
+            }
+            looping = false;
+            ui(() -> {
+                if (current == runFor) {
+                    setBusy(false);
+                }
+            });
+        }
+    }
+
+    /** The strong model of the chat's provider, or null. */
+    private ChatClient strongClient() {
+        try {
+            Provider p = clientProvider == null ? Settings.provider() : clientProvider;
+            return Settings.strongClient(p);
+        } catch (IOException ex) {
+            return null;
+        }
+    }
+
+    /** Check what the AI changed and let it fix the problems, up to {@link Settings#checkRounds} times. */
+    private void checkLoop(Agent a, Agent.Stats first, Choice c) {
+        java.util.Set<String> changed = new java.util.LinkedHashSet<>(first.changes.paths());
+        List<ChangeJournal.Turn> made = new ArrayList<>(List.of(first.changes));
+        java.util.function.Function<String, String> before = rel -> {
+            for (ChangeJournal.Turn t : made) {
+                if (t.created(rel)) {
+                    return null;
+                }
+                String b = t.before(rel);
+                if (b != null) {
+                    return b;
+                }
+            }
+            return null;
+        };
+        boolean laravel = java.nio.file.Files.isRegularFile(c.root.resolve("artisan"));
+        boolean riskTold = false;
+        String lastSig = null;
+        int max = Settings.checkRounds();
+        for (int round = 1; ; round++) {
+            if (loopStop || current != c) {
+                return;
+            }
+            ui(() -> status.setText("Checking the changes ..."));
+            LaravelIndex x = laravel ? LaravelEditor.fresh(c.root) : null;
+            Verifier.Report vr = Verifier.check(a.tools(), changed, before, x);
+            TestRunner.Report tr = null;
+            List<String> aff = vr.ok() && !TestRunner.command(c.root).isEmpty()
+                    ? TestRunner.affected(c.root, changed) : List.of();
+            if (!aff.isEmpty()) {
+                String risk = TestRunner.databaseRisk(c.root);
+                if (!risk.isEmpty() && !risk.equals(acceptedRisk)) {
+                    if (!riskTold) {
+                        riskTold = true;
+                        ui(() -> addNotice("The tests of the changed files were not run automatically: " + risk
+                                + " Run them with Tools > AI Brain > Run Tests and Fix when it is safe."));
+                    }
+                } else {
+                    lastChanged = new ArrayList<>(changed);
+                    tr = testStep(c);
+                    if (tr == null || tr.stopped || loopStop) {
+                        return;
+                    }
+                    lastTests = tr;
+                }
+            }
+            final TestRunner.Report tests = tr;
+            if (vr.ok() && (tr == null || tr.passed())) {
+                String okText = Verifier.passed(vr, tr);
+                if (!okText.isEmpty()) {
+                    ui(() -> addNotice(okText));
+                }
+                return;
+            }
+            List<String> list = new ArrayList<>(vr.problems);
+            if (tr != null && !tr.passed()) {
+                list.add(tr.summary() + " in the tests of the changed files");
+            }
+            String sig = vr.signature() + "|" + (tr == null ? "" : tr.signature());
+            if (round > max || sig.equals(lastSig)) {
+                final boolean same = sig.equals(lastSig);
+                ui(() -> {
+                    addNotice((max == 0 ? "The check found problems" : same ? "The same problems are still there after "
+                            + "the fix, so the check stopped" : "The check still finds problems after " + max + " fix round"
+                            + (max == 1 ? "" : "s")) + ":\n- " + String.join("\n- ", list));
+                    if (tests != null && !tests.passed()) {
+                        afterTests(tests, c);
+                    }
+                });
+                return;
+            }
+            lastSig = sig;
+            if (round >= 2) {
+                // the chat's model fixed once and the check still fails: the other model looks at it fresh
+                ChatClient strong = strongClient();
+                if (strong != null && !strong.model().equalsIgnoreCase(a.client().model())) {
+                    a.setClient(strong);
+                    ui(() -> addNotice("The fix did not pass the check; " + strong.model() + " takes over."));
+                }
+            }
+            final int n = round;
+            ui(() -> addNotice("The check found " + list.size() + " problem" + (list.size() == 1 ? "" : "s")
+                    + "; the AI fixes " + (list.size() == 1 ? "it" : "them") + " (round " + n + " of " + max + "):\n- "
+                    + String.join("\n- ", list)));
+            Agent.Stats st = run(a, Verifier.message(vr, tr, round), c, WorkMode.AGENT, null);
+            if (st == null || loopStop || current != c) {
+                return;
+            }
+            if (st.changes == null || !st.changes.hasChanges()) {
+                ui(() -> addNotice("The AI changed nothing, so the check stopped."));
+                return;
+            }
+            made.add(st.changes);
+            changed.addAll(st.changes.paths());
+        }
     }
 
     // ---------------------------------------------------------------- Laravel task (guided agent)
@@ -1450,6 +1651,12 @@ public final class ChatTopComponent extends TopComponent {
      */
     private boolean runExpert(Agent a, Choice runFor, String question, String file, boolean edit, boolean inHistory,
             boolean allowAi) {
+        return runExpert(a, runFor, question, file, edit, inHistory, allowAi, null);
+    }
+
+    /** @param onlyKinds when given, only results of these kinds that change files are used (else false, nothing shown) */
+    private boolean runExpert(Agent a, Choice runFor, String question, String file, boolean edit, boolean inHistory,
+            boolean allowAi, java.util.Set<String> onlyKinds) {
         if (runFor == null || runFor.root == null) {
             return false;
         }
@@ -1476,7 +1683,7 @@ public final class ChatTopComponent extends TopComponent {
                             net.microrepair.jrnetbeansaibrain.core.expert.DbSchema.cached(root, "", LaravelEditor.schemaCache()));
             ui(() -> status.setText("Laravel expert: reading the project ..."));
             net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert.Result res = ex.handle(question, rel);
-            if (res == null) {
+            if (res == null || onlyKinds != null && (!onlyKinds.contains(res.kind) || res.changes.isEmpty())) {
                 return false;
             }
             ui(() -> {
@@ -2130,6 +2337,7 @@ public final class ChatTopComponent extends TopComponent {
         tools.setJournal(new ChangeJournal(ws.root(), Settings::gitCheckpoint));
         agent = new Agent(client, tools, () -> Prompt.system(ws.root(), pi.get(), os, g.mode(), work),
                 Settings.maxSteps());
+        sentContext.clear();
         final Path root = ws.root();
         final Agent made = agent;
         agent.setPrivacy(() -> {

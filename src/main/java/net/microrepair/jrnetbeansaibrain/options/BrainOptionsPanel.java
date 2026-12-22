@@ -73,6 +73,16 @@ final class BrainOptionsPanel extends JPanel {
     private final JTextField phpCommand = new JTextField(20);
     private final JTextField taskModel = new JTextField(20);
     private final JTextField taskFallback = new JTextField(20);
+    // 0.9.0
+    private final JCheckBox autoContext = new JCheckBox("Give the AI the models, columns, routes and files of each request "
+            + "before it starts (fewer steps, fewer invented names)");
+    private final JSpinner contextChars = new JSpinner(new SpinnerNumberModel(30_000, 4_000, 120_000, 2_000));
+    private final JCheckBox autoCheck = new JCheckBox("Agent mode: after changes, check syntax, route and view names and "
+            + "the tests of the changed files, and let the AI fix what fails");
+    private final JSpinner checkRounds = new JSpinner(new SpinnerNumberModel(2, 0, 5, 1));
+    private final JCheckBox templatesFirst = new JCheckBox("Laravel: make what a template covers (CRUD, field, "
+            + "relationship, policy, factory, list tools, tests) without AI, also online");
+    private final JTextField strongModel = new JTextField(20);
     private final JSpinner localContext = new JSpinner(new SpinnerNumberModel(16384, 4096, 262144, 4096));
     private static final String[] OFFLINE_LABELS = {
         "Ask me (offer the local model)", "Automatic (switch by itself)", "Off"};
@@ -105,11 +115,11 @@ final class BrainOptionsPanel extends JPanel {
                 + "provider.<br>More needs more memory. Cloud models and the offline model do not use this.</html>");
         y = row(general, y, "Context of local Ollama models (tokens):", localContext);
         taskModel.setToolTipText("<html>Model for the <b>Laravel task</b> mode (guided agent), on the chat's provider."
-                + "<br>Empty = gpt-oss:20b on Ollama Cloud (small and fast), or the chat's model with other providers."
+                + "<br>Empty = the chat's model (glm-5.3-flash by default)."
                 + "<br>When offline, the offline model is used.</html>");
         y = row(general, y, "Model for Laravel tasks (empty = automatic):", taskModel);
         taskFallback.setToolTipText("<html>Used for the rest of a Laravel task when the first model fails (does not answer, "
-                + "cannot write a usable plan, or gets a file wrong twice).<br>Empty = glm-5.3-flash on Ollama Cloud. "
+                + "cannot write a usable plan, or gets a file wrong twice).<br>Empty = the model after a failure (below). "
                 + "Write - for none.</html>");
         row(general, y, "If it fails, continue with (empty = automatic):", taskFallback);
 
@@ -187,8 +197,26 @@ final class BrainOptionsPanel extends JPanel {
         full(lar, ly, new JLabel("<html><i>The Laravel docs for offline answers: Tools &gt; AI Brain &gt; Laravel Docs "
                 + "(offline) &gt; Download (about 3 MB, once per Laravel version).</i></html>"));
 
+        JPanel onl = new JPanel(new GridBagLayout());
+        onl.setBorder(BorderFactory.createTitledBorder("Online speed and accuracy"));
+        int ny = 0;
+        ny = full(onl, ny, autoContext);
+        contextChars.setToolTipText("Most characters of file text added to one request (about a third as many tokens).");
+        ny = row(onl, ny, "Most file text per request (characters):", contextChars);
+        ny = full(onl, ny, autoCheck);
+        checkRounds.setToolTipText("0 = only report the problems; the tests are run only when they cannot touch your "
+                + "real database.");
+        ny = row(onl, ny, "Fix rounds after a failed check:", checkRounds);
+        ny = full(onl, ny, templatesFirst);
+        strongModel.setToolTipText("<html>Takes over only after a failure: a fix that still does not pass the check, or a "
+                + "failed Laravel task step.<br>The chat's model does everything else. Empty = kimi-k2.7-code on Ollama "
+                + "Cloud and through jrbtbrain, none with other "
+                + "providers. Write - to never switch.</html>");
+        row(onl, ny, "Model after a failure (empty = automatic):", strongModel);
+
         JPanel south = new JPanel();
         south.setLayout(new javax.swing.BoxLayout(south, javax.swing.BoxLayout.Y_AXIS));
+        south.add(onl);
         south.add(off);
         south.add(lar);
         south.add(general);
@@ -341,6 +369,12 @@ final class BrainOptionsPanel extends JPanel {
         completionModel.setText(Settings.prefs().get("completionModel", ""));
         keepMinutes.setValue(Settings.offlineKeepMinutes());
         phpCommand.setText(Settings.prefs().get("phpCommand", ""));
+        autoContext.setSelected(Settings.autoContext());
+        contextChars.setValue(Settings.autoContextChars());
+        autoCheck.setSelected(Settings.autoCheck());
+        checkRounds.setValue(Settings.checkRounds());
+        templatesFirst.setSelected(Settings.templatesFirst());
+        strongModel.setText(Settings.prefs().get("strongModel", ""));
     }
 
     void store() {
@@ -370,5 +404,11 @@ final class BrainOptionsPanel extends JPanel {
         p.put("completionModel", completionModel.getText().trim());
         p.putInt("offlineKeepMinutes", (Integer) keepMinutes.getValue());
         p.put("phpCommand", phpCommand.getText().trim());
+        p.putBoolean("autoContext", autoContext.isSelected());
+        p.putInt("autoContextChars", (Integer) contextChars.getValue());
+        p.putBoolean("autoCheck", autoCheck.isSelected());
+        p.putInt("checkRounds", (Integer) checkRounds.getValue());
+        p.putBoolean("templatesFirst", templatesFirst.isSelected());
+        p.put("strongModel", strongModel.getText().trim());
     }
 }

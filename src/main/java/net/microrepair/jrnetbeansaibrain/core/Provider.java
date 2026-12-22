@@ -25,7 +25,7 @@ public enum Provider {
 
     OLLAMA_CLOUD("Ollama Cloud", Api.OLLAMA, "https://ollama.com", "glm-5.3-flash", "OLLAMA_API_KEY", true,
             "Key: ollama.com > Settings > Keys. Native tools, thinking.",
-            List.of("glm-5.3-flash", "gpt-oss:120b", "qwen3-coder:480b", "deepseek-v3.1:671b", "kimi-k2:1t")),
+            List.of("glm-5.3-flash", "kimi-k2.7-code", "glm-5.3", "gpt-oss:120b", "deepseek-v4.1-flash")),
     OLLAMA_LOCAL("Ollama (local)", Api.OLLAMA, "http://127.0.0.1:11434", "qwen2.5-coder:7b", "", false,
             "Ollama running on this PC or the LAN. Pick a model that supports tools (qwen2.5-coder, llama3.1, "
             + "qwen3...).",
@@ -33,7 +33,7 @@ public enum Provider {
     JRBTBRAIN("jrbtbrain bridge", Api.OLLAMA, "http://127.0.0.1:11435", "glm-5.3-flash", "OLLAMA_API_KEY", false,
             "Ollama Cloud through the phone (Bluetooth or USB) with the jrbtbrain bridge. Start the bridge first; "
             + "the phone app adds the key.",
-            List.of("glm-5.3-flash", "gpt-oss:120b", "qwen3-coder:480b")),
+            List.of("glm-5.3-flash", "kimi-k2.7-code", "gpt-oss:120b")),
     CLAUDE("Claude (Anthropic)", Api.ANTHROPIC, "https://api.anthropic.com", "claude-sonnet-5-5", "ANTHROPIC_API_KEY",
             true, "Key: console.anthropic.com > API keys. Prompt caching is on.",
             List.of("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2")),

@@ -95,6 +95,8 @@ public final class GuidedAgent {
 
     private static final int MAX_STEPS = 12;
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyy_MM_dd_HHmmss");
+    /** Existing files up to this size are rewritten whole by a step; longer ones get SEARCH/REPLACE blocks. */
+    static final int WHOLE_FILE_MAX = 6_000;
     private static final Pattern SEARCH_REPLACE = Pattern.compile(
             "(?s)<{5,9}\\s*SEARCH[ \\t]*\\n(.*?)\\n?={5,9}[ \\t]*\\n(.*?)\\n?>{5,9}\\s*REPLACE");
     private static final Pattern BAD_ESCAPE = Pattern.compile("(?<!\\\\)\\\\(?![\"\\\\/bfnrtu])");
@@ -435,7 +437,10 @@ public final class GuidedAgent {
         if (before.length() > maxEdit) {
             return "skipped: " + s.file + " is too long for the model (" + before.length() + " characters).";
         }
-        boolean whole = create || before.length() <= (small ? 6_000 : 16_000);
+        // 0.9.0: long files are changed with SEARCH/REPLACE blocks (a fraction of the output, so much faster);
+        // when the model cannot copy the lines exactly twice, the last try asks for the whole file (up to 16k)
+        boolean whole = create || before.length() <= WHOLE_FILE_MAX;
+        final boolean wholeLater = !whole && !small && before.length() <= 16_000;
         String system = "You are a senior Laravel developer. You write ONE file for ONE step of a plan. Follow the "
                 + "Laravel knowledge and the rules of the project. Keep everything of the file that the step does not "
                 + "change (code, comments, formatting, indentation). Change only what the step asks: never change other code "
@@ -509,8 +514,14 @@ public final class GuidedAgent {
             if (round < 2) {
                 l.status("Step " + (i + 1) + ": the AI fixes its answer (" + cut(problems.get(0), 80) + ") ...");
                 messages.add(Json.obj("role", "assistant", "content", answer));
+                boolean switchToWhole = round == 1 && wholeLater && !whole && text == null;
+                if (switchToWhole) {
+                    whole = true;
+                }
                 messages.add(Json.obj("role", "user", "content", "Problems:\n- " + String.join("\n- ", problems)
-                        + "\nWrite the corrected answer, in the same format."));
+                        + (switchToWhole ? "\nInstead of SEARCH/REPLACE blocks, now answer with the complete changed file:"
+                        + "\nFile: " + s.file + "\n```\n<the complete changed file>\n```"
+                        : "\nWrite the corrected answer, in the same format.")));
             } else if (after == null) {
                 return "failed: " + String.join(" ", problems);
             }

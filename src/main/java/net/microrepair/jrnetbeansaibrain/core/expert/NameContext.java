@@ -366,6 +366,17 @@ public final class NameContext {
         return out;
     }
 
+    /** The route and view names one file's text uses that the project does not have. */
+    public static List<Unknown> unknownIn(LaravelIndex x, String rel, String text) {
+        List<Unknown> out = new ArrayList<>();
+        if (text == null || !rel.endsWith(".php")) {
+            return out;
+        }
+        check(text, rel, USED_ROUTE, "route", x.routes.keySet(), out, x);
+        check(text, rel, USED_VIEW, "view", x.views.keySet(), out, x);
+        return out;
+    }
+
     private static void check(String t, String rel, Pattern used, String kind, java.util.Set<String> known,
             List<Unknown> out, LaravelIndex x) {
         if (kind.equals("route") && known.isEmpty()) {

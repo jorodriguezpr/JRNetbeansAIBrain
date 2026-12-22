@@ -69,6 +69,14 @@ final class LaravelEditor {
         return x;
     }
 
+    /** The index read again now (after the AI changed files), also kept for the editor. */
+    static LaravelIndex fresh(Path root) {
+        LaravelProfile p = LaravelProfile.of(root, null).withDatabase(DbSchema.cached(root, "", schemaCache()));
+        LaravelIndex x = LaravelIndex.of(p);
+        INDEX.put(root, new Object[] {x, System.currentTimeMillis()});
+        return x;
+    }
+
     /** Where the database structures are kept between NetBeans sessions. */
     static Path schemaCache() {
         return Settings.dataDir().resolve("schema");

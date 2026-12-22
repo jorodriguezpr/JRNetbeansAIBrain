@@ -1,5 +1,30 @@
 # Changelog - JR NetBeans AI Brain
 
+## 0.9.0 (2026-12-22)
+Faster and more exact online answers (Ollama Cloud, the jrbtbrain bridge and the other providers):
+- **Project context**: before the AI's first step, the models the request names with their columns, fillable fields
+  and relations, their routes and views, and the current text of the files it will most likely touch (model,
+  migrations, controller, form requests, views and the components they use, the editor's file, named files). Files
+  shown count as read, so the AI edits them at once; unchanged files are not sent twice in a chat; data files never go
+  out with the privacy filter on. Measured on a small Laravel app: a question about validation and columns went from
+  4 steps / 5 tool calls / 4.4 s to 1 step / no tool calls / 2.1 s with half the tokens; a 5-file feature took 3 steps
+  and 7.2 s with no read_file at all.
+- **Automatic check after changes** (Agent mode): PHP/Blade/JSON syntax, route and view names that do not exist (old
+  problems are not blamed on the change) and the tests of the changed files (only when they cannot touch the real
+  database); the AI fixes what fails, up to 2 rounds (setting).
+- **Templates first, also online**: CRUD, new field, relationship, policy, factory/seeder, list tools and controller
+  tests are made by the Laravel templates without AI in Agent and Laravel task mode; the AI does only the rest of a
+  longer request.
+- **Small edits**: Laravel task steps change files over 6,000 characters with SEARCH/REPLACE blocks (whole file after
+  two failed tries); Agent mode reminds the AI to use edit_file when it rewrites a long file for a small change.
+- **One fast model, a second only after a failure**: everything uses the chat's model (glm-5.3-flash by default), also
+  plans and Laravel tasks (was gpt-oss:20b). When its fix still fails the check, or a Laravel task step fails twice,
+  kimi-k2.7-code takes over (setting "Model after a failure", - = never switch). Measured: glm-5.3-flash did a 5-file
+  feature in 7.2 s, kimi-k2.7-code the same in 11 s, both passed the check.
+- Retired Ollama Cloud models removed from the lists (qwen3-coder:480b, deepseek-v3.1, kimi-k2); added kimi-k2.7-code,
+  glm-5.3 and deepseek-v4.1-flash.
+- Settings: new section "Online speed and accuracy".
+
 ## 0.8.0 (2026-12-21)
 Seven features to code faster offline in Laravel 10-13 apps:
 - **Generate from a database table** (Tools > AI Brain > Laravel Expert): the real database's structure is read by a

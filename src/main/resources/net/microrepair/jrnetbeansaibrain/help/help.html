@@ -198,9 +198,9 @@ check run on every answer. Every change is a diff you accept or reject.</li>
 <li>A <b>Run php artisan migrate</b> link appears when the task added a migration. <b>Undo</b> takes back the whole
 task.</li>
 </ol>
-<p><b>Models</b> (Settings): <b>Model for Laravel tasks</b> (empty = <code>gpt-oss:20b</code> on Ollama Cloud, or the chat's
-model with other providers). When it fails, <b>If it fails, continue with</b> takes over for the rest of the task
-(empty = <code>glm-5.3-flash</code> on Ollama Cloud; <code>-</code> = none). The chat says when it switched. Offline, the
+<p><b>Models</b> (Settings): <b>Model for Laravel tasks</b> (empty = the chat's model,
+<code>glm-5.3-flash</code> by default). When it fails, <b>If it fails, continue with</b> takes over for the rest of the task
+(empty = the <b>model after a failure</b>, <code>kimi-k2.7-code</code> on Ollama Cloud; <code>-</code> = none). The chat says when it switched. Offline, the
 <a href="#experts">Laravel experts</a> try the task first; then the offline model does it (slow).</p>
 
 <!-- ===================================================================== -->
@@ -461,6 +461,38 @@ index of the project's words, which reads only the files that changed since the 
 <li><b>Only the tests that matter</b>: after the experts change files, <b>Run the tests</b> runs the test files that use
 them (the model, controller, request, view folder); a change to routes, config, migrations or composer runs them all.
 <b>Run all the tests</b> is under the result.</li>
+</ul>
+
+<!-- ===================================================================== -->
+<h2><a name="online">Faster and more exact online answers</a></h2>
+<ul>
+<li><b>Project context</b>: before the AI's first step, the plugin gives it what the request is about: the models it
+names with their table columns (from the migrations, or the real database once it was read), fillable fields and
+relations, the routes and views of those tables, and the current text of the files it will most likely touch (the
+model, its migrations, controller, form requests, the create/edit/index views and the components they use, the file in
+the editor, files you name). The AI starts working at once instead of looking around, and it does not invent column or
+route names. Files it already got in this chat are not sent again while they are unchanged. Data files never go out
+when the privacy filter is on. The chat shows what was given.</li>
+<li><b>Automatic check</b> (Agent mode): when the AI has changed files, the plugin checks them: PHP, Blade and JSON
+syntax, route and view names that do not exist (names that were already wrong before are not blamed on it), and the
+tests that use the changed files. Problems go back to the AI, which fixes them, up to 2 rounds (Settings; the second with the model after a failure); then you
+see what is left. The tests run by themselves only when they cannot touch your real database; otherwise the chat says
+so and you run them with <b>Run Tests and Fix</b>.</li>
+<li><b>Templates first</b>: in Agent and Laravel task mode, a request that a Laravel template covers (CRUD pages,
+a new field, a relationship, a policy, a factory and seeder, list tools, tests for a controller) is made without AI,
+in a second, with the same file-by-file approval. When the request asks for more ("... and send an email"), the AI does
+only the rest.</li>
+<li><b>Small edits</b>: in Laravel task mode, a file longer than about 6,000 characters is changed with short
+SEARCH/REPLACE blocks instead of being written again whole: a fraction of the output, so much faster. If the AI cannot
+copy the lines exactly twice, the last try asks for the whole file.</li>
+<li><b>One fast model, a second one only after a failure</b>: everything (questions, edits, plans, Laravel tasks) uses
+the chat's model, <code>glm-5.3-flash</code> by default. Only when its fix still does not pass the check (or a Laravel
+task step fails twice) does the <b>model after a failure</b> take over (<code>kimi-k2.7-code</code> on Ollama Cloud and
+through jrbtbrain), because a different model looks at the problem fresh. Change it or turn it off (write -) in
+Settings.</li>
+<li><b>Through the phone (jrbtbrain)</b>: the bridge already compresses the answers (about 4 times fewer bytes) and sends
+only the parts of each request the phone has not received yet (the conversation and the project context go over
+Bluetooth once), and it uses the USB cable by itself when it is plugged in.</li>
 </ul>
 
 <!-- ===================================================================== -->

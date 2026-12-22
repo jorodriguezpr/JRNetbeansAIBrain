@@ -41,7 +41,7 @@ import java.util.Map;
  */
 public abstract class ChatClient {
 
-    public static final String VERSION = "0.8.0";
+    public static final String VERSION = "0.9.0";
 
     /** Receives the answer while it streams in. All methods are called on the caller's thread. */
     public interface Stream {
