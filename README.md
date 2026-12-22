@@ -144,6 +144,20 @@ method that open the page (now opening the new one), and the routes and methods 
 `.js` file uses keep their names. A preview with check boxes comes first; every file is a diff to accept; Undo takes
 back the copy.
 
+### Where to get the local models
+
+Qwen2.5 Coder (Apache-2.0 license) is the model the plugin is tuned for. Use the 7B on a PC without a graphics card and
+the 14B on a PC or laptop with an NVIDIA graphics card (about 11 GB of graphics memory or more).
+
+| Model | With Ollama | The file itself (GGUF, Q4_K_M) |
+|---|---|---|
+| Qwen2.5 Coder 7B | [ollama.com/library/qwen2.5-coder:7b](https://ollama.com/library/qwen2.5-coder:7b): `ollama pull qwen2.5-coder:7b` | [qwen2.5-coder-7b-instruct-q4_k_m.gguf](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/main/qwen2.5-coder-7b-instruct-q4_k_m.gguf) (4.7 GB), from [Qwen/Qwen2.5-Coder-7B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF) |
+| Qwen2.5 Coder 14B | [ollama.com/library/qwen2.5-coder:14b](https://ollama.com/library/qwen2.5-coder:14b): `ollama pull qwen2.5-coder:14b` | [qwen2.5-coder-14b-instruct-q4_k_m.gguf](https://huggingface.co/Qwen/Qwen2.5-Coder-14B-Instruct-GGUF/resolve/main/qwen2.5-coder-14b-instruct-q4_k_m.gguf) (9.0 GB), from [Qwen/Qwen2.5-Coder-14B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2.5-Coder-14B-Instruct-GGUF) |
+
+With Ollama, `ollama pull` is all you need. The built-in runner downloads the 7B by itself (Install button). The GGUF
+links are for a PC without internet: download the file on another machine, copy it over, and load it into Ollama with a
+one-line `Modelfile` (`FROM ./qwen2.5-coder-14b-instruct-q4_k_m.gguf`, then `ollama create qwen2.5-coder:14b -f Modelfile`).
+
 ### A second laptop's model over Bluetooth (0.9.1)
 
 With the jrbtbrain laptop gateway, the Ollama model of another laptop answers over Bluetooth (no network): provider
