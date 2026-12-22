@@ -158,6 +158,14 @@ With Ollama, `ollama pull` is all you need. The built-in runner downloads the 7B
 links are for a PC without internet: download the file on another machine, copy it over, and load it into Ollama with a
 one-line `Modelfile` (`FROM ./qwen2.5-coder-14b-instruct-q4_k_m.gguf`, then `ollama create qwen2.5-coder:14b -f Modelfile`).
 
+### AI features on / off (0.10.0)
+
+Tools > Options > Advanced > AI Brain > **Turn on the AI features**. **A new installation starts with the AI features
+off**: the menus show only the Laravel tools without AI (experts, generators, Generate from a Database Table, Duplicate
+a Tab / Page, Laravel Docs, editor names and Ctrl+click, Form from PDF/DOCX, Run Tests), the offline model does not
+start, and nothing is sent to an AI. Turn them on to get the chat, the modes, the providers, the offline model and
+Alt+\ completion. An update keeps them on when the plugin already had settings.
+
 ### A second laptop's model over Bluetooth (0.9.1)
 
 With the jrbtbrain laptop gateway, the Ollama model of another laptop answers over Bluetooth (no network): provider
@@ -273,7 +281,8 @@ agent can also read documents with the `read_document` tool.
    `.nbm` from the GitHub release.
 2. NetBeans > Tools > Plugins > Downloaded > Add Plugins... > `jrnetbeansaibrain-<version>.nbm` > Install
    (for an update: uninstall the old version first, or install over it and restart NetBeans).
-3. Tools > AI Brain > **AI Providers...** (also in Tools > Options > Advanced > AI Brain): pick a
+3. Tools > Options > Advanced > AI Brain > **Turn on the AI features** (a new installation starts with them off),
+   then Tools > AI Brain > **AI Providers...** (also in Tools > Options > Advanced > AI Brain): pick a
    provider, check its address and model, choose where its key comes from (saved in NetBeans (keyring), a
    credentials file (JSON with an `apiKey` field), its environment variable such as `OLLAMA_API_KEY`,
    `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, or no key), **Test connection**, then

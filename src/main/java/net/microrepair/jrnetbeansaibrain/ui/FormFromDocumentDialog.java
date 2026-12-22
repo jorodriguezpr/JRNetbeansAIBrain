@@ -115,12 +115,14 @@ final class FormFromDocumentDialog {
         y = row(p, y, "Form id (URL /forms/<id>):", id);
         y = row(p, y, "Title (empty = from the document):", title);
         y = row(p, y, "Layout:", layout);
-        y = full(p, y, refine);
-        y = full(p, y, new JLabel("<html><span style='font-size:90%'>" + (privacy
-                ? "The privacy filter is on: personal data, PHI and secrets in the document are replaced before "
-                + "anything is sent."
-                : "<b>The privacy filter is off for this provider</b>: the document's text is sent as it is.")
-                + " Use a <b>blank</b> form, not one filled in for a patient.</span></html>"));
+        if (Settings.aiEnabled()) { // 0.10.0: with the AI features off the form is made without the AI step
+            y = full(p, y, refine);
+            y = full(p, y, new JLabel("<html><span style='font-size:90%'>" + (privacy
+                    ? "The privacy filter is on: personal data, PHI and secrets in the document are replaced before "
+                    + "anything is sent."
+                    : "<b>The privacy filter is off for this provider</b>: the document's text is sent as it is.")
+                    + " Use a <b>blank</b> form, not one filled in for a patient.</span></html>"));
+        }
         y = row(p, y, "Look of the forms (buttons, web layout):", theme);
         y = full(p, y, kit);
         full(p, y, new JLabel("<html><span style='font-size:90%'>Project: " + root + "<br>The form is saved as "
@@ -157,7 +159,7 @@ final class FormFromDocumentDialog {
             s.document = doc;
             s.id = formId;
             s.title = title.getText().trim();
-            s.refine = refine.isSelected();
+            s.refine = Settings.aiEnabled() && refine.isSelected();
             s.theme = new String[] {"", "tailwind", "bootstrap", "plain"}[Math.max(0, theme.getSelectedIndex())];
             s.installKit = kit.isSelected() && kit.isEnabled();
             s.layout = layout.getSelectedIndex() == 1 ? "web" : "document";

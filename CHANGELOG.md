@@ -1,5 +1,15 @@
 # Changelog - JR NetBeans AI Brain
 
+## 0.10.0 (2026-12-22)
+- **AI features on / off** (Tools > Options > Advanced > AI Brain > **Turn on the AI features**). **A new installation
+  starts with them off**; an update keeps them on when the plugin already had settings. While off: the menus hide the
+  AI items (Chat / Plan / Agent / Laravel task mode, New Project with AI, Customize a Form, Ask about the Selection, Fix
+  with AI, Work Offline / Online, AI Providers, and Explain / Add Comments / Write Tests / Optimize / Complete Here in
+  the editor menu; Alt+\ does nothing), the offline model does not start (a running one stops), and every way to a
+  model refuses with a clear message, so nothing is sent to an AI. The Laravel tools without AI stay (experts,
+  generators, Generate from a Database Table, Duplicate a Tab / Page, Laravel Docs, editor names and Ctrl+click, Form
+  from PDF/DOCX without the AI step, Run Tests); typed requests in the window go to the Laravel experts.
+
 ## 0.9.1 (2026-12-22)
 - **A second laptop's local model over Bluetooth** (jrbtbrain 0.5.0 laptop gateway): new provider **jrbtbrain laptop
   (local model)** at `http://127.0.0.1:11436` (default `qwen2.5-coder:14b`), treated as local (no privacy filter, the

@@ -19,7 +19,6 @@
 package net.microrepair.jrnetbeansaibrain.actions;
 
 import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import net.microrepair.jrnetbeansaibrain.ui.ChatTopComponent;
 import net.microrepair.jrnetbeansaibrain.ui.EditorBridge;
 import org.openide.awt.ActionID;
@@ -29,16 +28,19 @@ import org.openide.awt.ActionRegistration;
 
 /** Editor popup: open the AI Brain chat with the selected code attached to the next question. */
 @ActionID(category = "Edit", id = "net.microrepair.jrnetbeansaibrain.AskSelection")
-@ActionRegistration(displayName = "Ask AI Brain about the Selection")
+@ActionRegistration(displayName = "Ask AI Brain about the Selection", lazy = false)
 @ActionReferences({
     @ActionReference(path = "Editors/Popup", position = 4010),
     @ActionReference(path = "Editors/Popup/AI Brain", position = 50),
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 310)
 })
-public final class AskSelectionAction implements ActionListener {
+public final class AskSelectionAction extends AiAction {
+    public AskSelectionAction() {
+        super("Ask AI Brain about the Selection");
+    }
 
     @Override
-    public void actionPerformed(ActionEvent e) {
+    protected void run(ActionEvent e) {
         EditorBridge.State s = EditorBridge.state();
         ChatTopComponent c = ChatTopComponent.openChat();
         if (s != null) {

@@ -30,7 +30,7 @@ import org.openide.util.Lookup;
         location = "Advanced",
         id = "JRAIBrain",
         displayName = "AI Brain",
-        keywords = "ai brain offline local ollama claude openai gemini copilot jrbtbrain provider model api key glm",
+        keywords = "ai brain offline local ollama claude openai gemini copilot jrbtbrain provider model api key glm turn on off disable enable ai features",
         keywordsCategory = "Advanced/JRAIBrain")
 public final class BrainOptionsPanelController extends OptionsPanelController {
 

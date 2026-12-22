@@ -55,14 +55,18 @@ public final class EditorActions {
     }
 
     @ActionID(category = "Edit", id = "net.microrepair.jrnetbeansaibrain.editor.Fix")
-    @ActionRegistration(displayName = "Fix with AI...")
+    @ActionRegistration(displayName = "Fix with AI...", lazy = false)
     @ActionReferences({
         @ActionReference(path = "Editors/Popup/AI Brain", position = 100),
         @ActionReference(path = "Menu/Tools/JRAIBrain", position = 320)
     })
-    public static final class Fix implements ActionListener {
+    public static final class Fix extends AiAction {
+        public Fix() {
+            super("Fix with AI...");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected void run(ActionEvent e) {
             String clip = "";
             try {
                 Object c = Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
@@ -122,33 +126,45 @@ public final class EditorActions {
     }
 
     @ActionID(category = "Edit", id = "net.microrepair.jrnetbeansaibrain.editor.Explain")
-    @ActionRegistration(displayName = "Explain")
+    @ActionRegistration(displayName = "Explain", lazy = false)
     @ActionReference(path = "Editors/Popup/AI Brain", position = 200)
-    public static final class Explain implements ActionListener {
+    public static final class Explain extends AiAction {
+        public Explain() {
+            super("Explain");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected void run(ActionEvent e) {
             quick("Explain " + WHAT + ": what it does, how it works with the rest of the project, and any problems "
                     + "you see.", WorkMode.CHAT);
         }
     }
 
     @ActionID(category = "Edit", id = "net.microrepair.jrnetbeansaibrain.editor.Comments")
-    @ActionRegistration(displayName = "Add Comments")
+    @ActionRegistration(displayName = "Add Comments", lazy = false)
     @ActionReference(path = "Editors/Popup/AI Brain", position = 300)
-    public static final class Comments implements ActionListener {
+    public static final class Comments extends AiAction {
+        public Comments() {
+            super("Add Comments");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected void run(ActionEvent e) {
             quick("Add clear comments to " + WHAT + ": PHPDoc/docblocks for classes and methods and short inline "
                     + "comments where the logic is not obvious. Do not change its behavior.", WorkMode.AGENT);
         }
     }
 
     @ActionID(category = "Edit", id = "net.microrepair.jrnetbeansaibrain.editor.Tests")
-    @ActionRegistration(displayName = "Write Tests")
+    @ActionRegistration(displayName = "Write Tests", lazy = false)
     @ActionReference(path = "Editors/Popup/AI Brain", position = 400)
-    public static final class Tests implements ActionListener {
+    public static final class Tests extends AiAction {
+        public Tests() {
+            super("Write Tests");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected void run(ActionEvent e) {
             quick("Write automated tests for " + WHAT + ". Follow the project's test setup (PHPUnit or Pest, "
                     + "feature or unit tests in tests/, its factories), create the test files and run them.",
                     WorkMode.AGENT);
@@ -156,11 +172,15 @@ public final class EditorActions {
     }
 
     @ActionID(category = "Edit", id = "net.microrepair.jrnetbeansaibrain.editor.Optimize")
-    @ActionRegistration(displayName = "Optimize")
+    @ActionRegistration(displayName = "Optimize", lazy = false)
     @ActionReference(path = "Editors/Popup/AI Brain", position = 500)
-    public static final class Optimize implements ActionListener {
+    public static final class Optimize extends AiAction {
+        public Optimize() {
+            super("Optimize");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected void run(ActionEvent e) {
             quick("Optimize " + WHAT + ": make it faster, simpler and safer (N+1 queries, repeated work, "
                     + "validation, escaping) without changing what it does. Explain each change briefly.",
                     WorkMode.AGENT);

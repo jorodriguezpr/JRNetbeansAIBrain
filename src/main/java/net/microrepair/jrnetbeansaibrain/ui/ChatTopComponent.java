@@ -189,6 +189,10 @@ public final class ChatTopComponent extends TopComponent {
     private final JButton testsButton = new JButton("Run tests");
     private final javax.swing.JCheckBox offlineBox = new javax.swing.JCheckBox("Work offline");
     private final JLabel offlineLabel = new JLabel();
+    /** 0.10.0: the rows of the AI features (provider, Chat/Plan/Agent mode), hidden while they are off. */
+    private JPanel aiRow;
+    private JPanel modeRow;
+    private final JLabel aiOffLabel = new JLabel("AI off \u00b7 Laravel tools only");
     /** Questions go to the local model (see OfflineHelper) instead of the AI provider. */
     private volatile boolean offline;
     /** Offline because there was no connection: look for it again before each question. */
@@ -213,6 +217,7 @@ public final class ChatTopComponent extends TopComponent {
     private List<Map<String, Object>> pendingHistory;
 
     public ChatTopComponent() {
+        Settings.aiEnabled(); // a new installation starts with the AI features off (decided before any setting is saved)
         setName("AI Brain");
         setToolTipText("JR NetBeans AI Brain - chat with the AI about this project");
         setLayout(new BorderLayout());
@@ -268,6 +273,7 @@ public final class ChatTopComponent extends TopComponent {
             }
         });
         JPanel modeWrap = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0));
+        modeRow = modeWrap;
         modeWrap.add(new JLabel("Mode:"));
         modeWrap.add(workBox);
         modeWrap.add(modeBox);
@@ -276,6 +282,7 @@ public final class ChatTopComponent extends TopComponent {
         newProjectButton.addActionListener(e -> newProject());
         row2.add(newProjectButton, BorderLayout.EAST);
         JPanel row3 = new JPanel(new BorderLayout(6, 0));
+        aiRow = row3;
         row3.add(new JLabel("AI:"), BorderLayout.WEST);
         providerBox.setToolTipText("The AI provider and model for this chat (the conversation continues when you switch)");
         refreshProviders();
@@ -305,6 +312,14 @@ public final class ChatTopComponent extends TopComponent {
         row4.add(testsButton);
         row4.add(offlineBox);
         row4.add(offlineLabel);
+        aiOffLabel.setOpaque(true);
+        aiOffLabel.setBackground(new Color(0x47, 0x55, 0x69));
+        aiOffLabel.setForeground(Color.WHITE);
+        aiOffLabel.setBorder(BorderFactory.createEmptyBorder(1, 6, 1, 6));
+        aiOffLabel.setToolTipText("<html>The AI features are off: no question goes to an AI. The Laravel experts, "
+                + "generators, docs and tests work without AI.<br>Type a request for the experts (for example: crud for "
+                + "products with name, price decimal), or turn the AI on in Settings.</html>");
+        row4.add(aiOffLabel);
         JPanel rows = new JPanel(new BorderLayout(0, 2));
         rows.add(row2, BorderLayout.NORTH);
         rows.add(row3, BorderLayout.CENTER);
@@ -422,7 +437,34 @@ public final class ChatTopComponent extends TopComponent {
         if (g != null) {
             g.setMode(w.effective((Gate.Mode) modeBox.getSelectedItem()));
         }
-        status.setText(w.label + " mode: " + w.tip + ".");
+        status.setText(Settings.aiEnabled() ? w.label + " mode: " + w.tip + "."
+                : "AI off: requests go to the Laravel experts (no AI). Turn the AI on in Settings.");
+    }
+
+    /** Tools &gt; Options: the AI features were turned on or off. */
+    public static void aiSwitched() {
+        TopComponent tc = WindowManager.getDefault().findTopComponent("JRAIBrainChat");
+        if (tc instanceof ChatTopComponent && tc.isOpened()) {
+            ((ChatTopComponent) tc).aiChanged();
+        }
+    }
+
+    private void aiChanged() {
+        boolean ai = Settings.aiEnabled();
+        if (!ai) {
+            if (busy) {
+                stop();
+            }
+            if (offline) {
+                setOffline(false, false);
+            }
+        }
+        pendingProvider = true; // the next question makes the chat's client again (the AI's, or the "AI off" one)
+        updateTools();
+        applyMode();
+        updatePrivacyLabel();
+        addNotice(ai ? "The AI features are on." : "The AI features are off: nothing is sent to an AI. The Laravel "
+                + "experts, generators, docs and tests still work. [Settings](jrbrain:options)");
     }
 
     private void refreshProviders() {
@@ -738,8 +780,8 @@ public final class ChatTopComponent extends TopComponent {
         chatQuestions++;
         a.setMaxSteps(Settings.maxSteps());
         setBusy(true);
-        status.setText(offline ? "OFFLINE: asking " + Settings.offlineModel() + " ..."
-                : "Asking " + who(a) + " (" + work.label + " mode) ...");
+        status.setText(!Settings.aiEnabled() ? "Laravel expert ..." : offline ? "OFFLINE: asking " + Settings.offlineModel()
+                + " ..." : "Asking " + who(a) + " (" + work.label + " mode) ...");
         dirty = true;
         final Choice runFor = current;
         final WorkMode w = work;
@@ -759,7 +801,9 @@ public final class ChatTopComponent extends TopComponent {
             duplicatePage();
             return;
         }
-        final boolean expertCommand = q.matches("(?is)^/expert\\b.*");
+        final boolean aiOn = Settings.aiEnabled();
+        // 0.10.0: with the AI features off, every request goes to the Laravel experts (no AI)
+        final boolean expertCommand = !aiOn || q.matches("(?is)^/expert\\b.*");
         final String editorRel = es != null && es.file() != null && Path.of(es.file()).toAbsolutePath().startsWith(root)
                 ? relTo(root, es.file()) : "";
         RP.post(() -> {
@@ -767,7 +811,9 @@ public final class ChatTopComponent extends TopComponent {
                 // the Laravel experts: always for "/expert ...", and first for a Laravel task when offline
                 boolean done = false;
                 try {
-                    done = runExpert(a, runFor, q, off.file, w != WorkMode.CHAT && w != WorkMode.PLAN, false, offline);
+                    // with the AI off the mode box is hidden: changes are still offered one by one
+                    done = runExpert(a, runFor, q, off.file, !aiOn || w != WorkMode.CHAT && w != WorkMode.PLAN, false,
+                            offline && aiOn);
                 } finally {
                     if (done || expertCommand) {
                         if (!done) {
@@ -775,7 +821,9 @@ public final class ChatTopComponent extends TopComponent {
                                     + "an API for a new table (\"/expert crud for products with name, price decimal\"), new "
                                     + "fields (\"/expert add a field notes text to products\"), reviews (\"/expert review "
                                     + "the project\"), automatic fixes (\"/expert improve this file\") and the Laravel "
-                                    + "version (\"/expert upgrade\"). [How to ask](jrbrain:help:experts)"));
+                                    + "version (\"/expert upgrade\"). [How to ask](jrbrain:help:experts)"
+                                    + (aiOn ? "" : "\n\nThe AI features are off, so nothing else answers it. "
+                                    + "[Turn the AI on](jrbrain:options)")));
                         }
                         ui(() -> {
                             if (current == runFor) {
@@ -1198,6 +1246,15 @@ public final class ChatTopComponent extends TopComponent {
 
     /** The buttons of this project type, the offline check box and its label. */
     private void updateTools() {
+        boolean ai = Settings.aiEnabled();
+        if (aiRow != null) {
+            aiRow.setVisible(ai);
+            modeRow.setVisible(ai);
+        }
+        newProjectButton.setVisible(ai);
+        aiOffLabel.setVisible(!ai);
+        setToolTipText(ai ? "JR NetBeans AI Brain - chat with the AI about this project"
+                : "JR NetBeans AI Brain - the Laravel tools (the AI features are off)");
         ProjectInfo i = info;
         errorButton.setVisible(i != null && i.isLaravel());
         testsButton.setVisible(current != null && current.root != null && !TestRunner.command(current.root).isEmpty());
@@ -1298,6 +1355,7 @@ public final class ChatTopComponent extends TopComponent {
     }
 
     private ChatClient openOffline(int context, int answer) throws IOException {
+        Settings.requireAi(); // 0.10.0: the offline model never starts while the AI features are off
         boolean builtin = Settings.offlineBuiltin();
         String model = Settings.offlineModel();
         ui(() -> status.setText("OFFLINE: starting " + model + " ..."));
@@ -2017,6 +2075,11 @@ public final class ChatTopComponent extends TopComponent {
         } catch (RuntimeException ignored) {
             // the AI tries it
         }
+        if (!Settings.aiEnabled()) {
+            addNotice("The newest error in " + e.file + " (" + e.time + "):\n\n" + e.describe() + "\n\nThe Laravel expert "
+                    + "has no automatic fix for it, and the AI features are off. [Turn the AI on](jrbrain:options)");
+            return;
+        }
         JTextArea area = new JTextArea(e.describe(), 16, 90);
         area.setLineWrap(true);
         area.setCaretPosition(0);
@@ -2156,6 +2219,10 @@ public final class ChatTopComponent extends TopComponent {
                 b.append("; ...");
             }
             addNotice(b.toString());
+            if (!Settings.aiEnabled()) {
+                dirty = true;
+                return;
+            }
             Entry e = new Entry(Entry.Kind.ACTION, "fixtests");
             e.detail = "the AI fixes the code and the tests run again, up to " + MAX_ROUNDS + " times";
             entries.add(e);
@@ -2314,19 +2381,24 @@ public final class ChatTopComponent extends TopComponent {
         }
     }
 
+    /** The chat's client while the AI features are off: the experts use the agent's tools, nothing asks a model. */
+    private static ChatClient aiOffClient() {
+        return new net.microrepair.jrnetbeansaibrain.core.AiOffClient(Settings.AI_OFF);
+    }
+
     private Agent agent() throws IOException {
         if (agent != null) {
             if (pendingProvider && !offline) {
-                agent.setClient(Settings.client());
+                agent.setClient(Settings.aiEnabled() ? Settings.client() : aiOffClient());
                 clientProvider = Settings.provider();
                 pendingProvider = false;
             }
             return agent;
         }
         // offline without a chat yet: the provider's client (and its key) is needed only when back online
-        pendingProvider = offline;
+        pendingProvider = offline || !Settings.aiEnabled();
         Workspace ws = new Workspace(current.root);
-        ChatClient client = offline ? Settings.offlineClient() : Settings.client();
+        ChatClient client = !Settings.aiEnabled() ? aiOffClient() : offline ? Settings.offlineClient() : Settings.client();
         clientProvider = Settings.provider();
         final Choice c = current;
         java.util.function.Supplier<ProjectInfo> pi = () -> {

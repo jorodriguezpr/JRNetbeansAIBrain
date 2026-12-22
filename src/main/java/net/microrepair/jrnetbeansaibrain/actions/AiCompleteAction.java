@@ -19,7 +19,6 @@
 package net.microrepair.jrnetbeansaibrain.actions;
 
 import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import net.microrepair.jrnetbeansaibrain.ui.AiCompletion;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
@@ -28,14 +27,18 @@ import org.openide.awt.ActionRegistration;
 
 /** Alt+\ in a PHP or Blade file: one suggestion of the small local model at the cursor (Enter puts it in). */
 @ActionID(category = "Edit", id = "net.microrepair.jrnetbeansaibrain.editor.AiComplete")
-@ActionRegistration(displayName = "Complete Here (local model, Alt+\\)")
+@ActionRegistration(displayName = "Complete Here (local model, Alt+\\)", lazy = false)
 @ActionReferences({
     @ActionReference(path = "Editors/Popup/AI Brain", position = 50),
     @ActionReference(path = "Shortcuts", name = "O-BACK_SLASH")
 })
-public final class AiCompleteAction implements ActionListener {
+public final class AiCompleteAction extends AiAction {
+    public AiCompleteAction() {
+        super("Complete Here (local model, Alt+\\)");
+    }
+
     @Override
-    public void actionPerformed(ActionEvent e) {
+    protected void run(ActionEvent e) {
         AiCompletion.request();
     }
 }

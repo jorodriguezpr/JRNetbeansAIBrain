@@ -24,6 +24,7 @@ td { padding: 4px; vertical-align: top; border-bottom: 1px solid #e3e3e3; }
 
 <p><b>Contents:</b>
 <a href="#start">Getting started</a> &middot;
+<a href="#aioff">AI features on / off</a> &middot;
 <a href="#chat">The chat window</a> &middot;
 <a href="#modes">Work modes</a> &middot;
 <a href="#providers">AI providers</a> &middot;
@@ -48,6 +49,8 @@ td { padding: 4px; vertical-align: top; border-bottom: 1px solid #e3e3e3; }
 <!-- ===================================================================== -->
 <h2><a name="start">Getting started</a></h2>
 <ol>
+<li><b>Turn on the AI features</b> (a new installation starts with them off): Tools &gt; Options &gt; Advanced &gt;
+AI Brain &gt; <b>Turn on the AI features</b>. See <a href="#aioff">AI features on / off</a>.</li>
 <li><b>Choose an AI provider.</b> Tools &gt; AI Brain &gt; <b>AI Providers...</b>: pick a provider (for example Ollama
 Cloud), check its address and model, choose where its key comes from, press <b>Test connection</b>, then <b>Use in
 the chat</b>. See <a href="#providers">AI providers</a>.</li>
@@ -60,6 +63,26 @@ the chat</b>. See <a href="#providers">AI providers</a>.</li>
 </ol>
 <p class="tip"><b>Tip:</b> select code in the editor before you ask: the AI gets the selection. A file name in an
 answer opens that file when you click it.</p>
+
+<!-- ===================================================================== -->
+<h2><a name="aioff">AI features on / off</a></h2>
+<p>Tools &gt; Options &gt; Advanced &gt; AI Brain &gt; <b>Turn on the AI features</b> turns every AI feature on or off.
+<b>A new installation starts with them off</b>; an update keeps them on when the plugin already had settings.</p>
+<p>While they are <b>off</b>:</p>
+<ul>
+<li>The menus hide the AI items: Chat / Plan / Agent / Laravel task mode, New Project with AI, Customize a Form, Ask
+about the Selection, Fix with AI, Work Offline / Online, AI Providers, and in the editor's right-click menu Explain, Add
+Comments, Write Tests, Optimize and Complete Here (Alt+\ does nothing).</li>
+<li>The offline model does not start (a running one stops), and nothing is sent to any AI.</li>
+<li>The Laravel tools without AI stay: Laravel Expert reviews, fixes and generators, Generate from a Database Table,
+Duplicate a Tab / Page, Laravel Docs (offline), Find Wrong Route and View Names, route / view / config / column names
+in the editor with Ctrl+click, Form from PDF/DOCX (without the AI step), Fix the Last Laravel Error (when the expert
+knows the fix) and Run Tests.</li>
+<li>The window (Tools &gt; AI Brain &gt; <b>Open AI Brain (Laravel Tools, AI Off)</b>) hides the AI list and the
+mode; what you type goes to the <a href="#experts">Laravel experts</a>, for example <code>crud for products with name,
+price decimal</code>. Their changes are still offered one by one.</li>
+</ul>
+<p>Turning them on again brings everything back at once, with the providers and settings you had.</p>
 
 <!-- ===================================================================== -->
 <h2><a name="chat">The chat window</a></h2>
@@ -579,6 +602,8 @@ It works offline with the 7B too; ask for one or two things at a time.</p>
 <tr><td>Laravel: give the AI the table columns...</td><td>Sends the columns from the migrations and the .env names.</td></tr>
 <tr><td>Laravel: also php artisan route:list</td><td>Adds the routes (it starts the application, so it is off by
 default).</td></tr>
+<tr><td>Turn on the AI features</td><td>Every AI feature on or off (off on a new installation). See <a
+href="#aioff">AI features on / off</a>.</td></tr>
 <tr><td>Privacy filter / Private words</td><td>See <a href="#privacy">Privacy filter</a>.</td></tr>
 <tr><td>When that happens / Run it with / Model / Ollama address</td><td>The offline model: see <a href="#offline">Working
 offline</a>.</td></tr>

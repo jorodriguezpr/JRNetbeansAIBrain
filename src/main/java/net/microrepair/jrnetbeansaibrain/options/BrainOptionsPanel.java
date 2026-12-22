@@ -44,6 +44,9 @@ import net.microrepair.jrnetbeansaibrain.ui.ProvidersPanel;
 final class BrainOptionsPanel extends JPanel {
 
     private final ProvidersPanel providers = new ProvidersPanel();
+    // 0.10.0: the AI on/off switch (off on a new installation)
+    private final JCheckBox aiOn = new JCheckBox("Turn on the AI features");
+    private final java.util.List<JComponent> aiSections = new java.util.ArrayList<>();
     private final JCheckBox think = new JCheckBox("Let the model think before it answers (Ollama; better results, a little slower)");
     private final JCheckBox showThinking = new JCheckBox("Show the model's thinking in the chat");
     private final JSpinner maxSteps = new JSpinner(new SpinnerNumberModel(40, 3, 200, 1));
@@ -102,7 +105,20 @@ final class BrainOptionsPanel extends JPanel {
 
     BrainOptionsPanel() {
         super(new BorderLayout(0, 10));
+        JPanel sw = new JPanel(new GridBagLayout());
+        sw.setBorder(BorderFactory.createTitledBorder("AI features"));
+        aiOn.setFont(aiOn.getFont().deriveFont(java.awt.Font.BOLD));
+        aiOn.setToolTipText("<html>The AI chat, the Chat / Plan / Agent / Laravel task modes, AI providers, the offline "
+                + "model,<br>Alt+\\ completion and the editor's AI actions (Fix with AI, Explain, Add Comments, Write "
+                + "Tests, Optimize).</html>");
+        aiOn.addActionListener(e -> showAi());
+        int sy = full(sw, 0, aiOn);
+        full(sw, sy, new JLabel("<html><i>Off: the menus show only the Laravel tools without AI (Laravel experts, "
+                + "generators, Laravel docs, route and view names in the editor, Run Tests),<br>the offline model does not "
+                + "start, and nothing is sent to an AI. A new installation starts with the AI features off.</i></html>"));
+        add(sw, BorderLayout.NORTH);
         add(providers, BorderLayout.CENTER);
+        aiSections.add(providers);
         JPanel general = new JPanel(new GridBagLayout());
         general.setBorder(BorderFactory.createTitledBorder("General"));
         int y = 0;
@@ -217,6 +233,10 @@ final class BrainOptionsPanel extends JPanel {
                 + "providers. Write - to never switch.</html>");
         row(onl, ny, "Model after a failure (empty = automatic):", strongModel);
 
+        aiSections.add(onl);
+        aiSections.add(off);
+        aiSections.add(general);
+        aiSections.add(priv);
         JPanel south = new JPanel();
         south.setLayout(new javax.swing.BoxLayout(south, javax.swing.BoxLayout.Y_AXIS));
         south.add(onl);
@@ -338,7 +358,24 @@ final class BrainOptionsPanel extends JPanel {
         }, "JRNetbeansAIBrain-offline-check").start();
     }
 
+    /** The AI sections and settings are shown only while the switch is on. */
+    private void showAi() {
+        boolean on = aiOn.isSelected();
+        for (JComponent c : aiSections) {
+            c.setVisible(on);
+        }
+        aiCompletion.setEnabled(on);
+        completionModel.setEnabled(on);
+        keepMinutes.setEnabled(on);
+        gitCheckpoint.setEnabled(on);
+        laravelFacts.setEnabled(on);
+        laravelRoutes.setEnabled(on);
+        revalidate();
+        repaint();
+    }
+
     void load() {
+        aiOn.setSelected(Settings.aiEnabled());
         localContext.setValue(Settings.localContextTokens());
         taskModel.setText(Settings.prefs().get("taskModel", ""));
         taskFallback.setText(Settings.prefs().get("taskFallback", ""));
@@ -368,7 +405,7 @@ final class BrainOptionsPanel extends JPanel {
         laravelFacts.setSelected(Settings.laravelFacts());
         laravelRoutes.setSelected(Settings.laravelRoutes());
         laravelEditor.setSelected(Settings.laravelEditor());
-        aiCompletion.setSelected(Settings.aiCompletion());
+        aiCompletion.setSelected(Settings.prefs().getBoolean("aiCompletion", true)); // its own value, also while AI is off
         completionModel.setText(Settings.prefs().get("completionModel", ""));
         keepMinutes.setValue(Settings.offlineKeepMinutes());
         phpCommand.setText(Settings.prefs().get("phpCommand", ""));
@@ -378,9 +415,23 @@ final class BrainOptionsPanel extends JPanel {
         checkRounds.setValue(Settings.checkRounds());
         templatesFirst.setSelected(Settings.templatesFirst());
         strongModel.setText(Settings.prefs().get("strongModel", ""));
+        showAi();
     }
 
     void store() {
+        boolean wasOn = Settings.aiEnabled();
+        boolean nowOn = aiOn.isSelected();
+        Settings.setAiEnabled(nowOn);
+        if (wasOn != nowOn) {
+            if (!nowOn) {
+                // the offline models stop at once (they are not used while the AI features are off)
+                new org.openide.util.RequestProcessor("JRNetbeansAIBrain-ai-off").post(() -> {
+                    Settings.runner().stopServer();
+                    Settings.completionRunner().stopServer();
+                });
+            }
+            SwingUtilities.invokeLater(net.microrepair.jrnetbeansaibrain.ui.ChatTopComponent::aiSwitched);
+        }
         providers.store();
         Preferences p = Settings.prefs();
         p.putInt("localContextTokens", (Integer) localContext.getValue());

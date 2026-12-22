@@ -55,6 +55,54 @@ public final class Settings {
         return NbPreferences.forModule(Settings.class);
     }
 
+    // ---------------------------------------------------------------- 0.10.0: the AI on/off switch
+
+    /** Shown when an AI feature is used while the AI features are off. */
+    public static final String AI_OFF = "The AI features are off. Turn them on in Tools > Options > Advanced > AI Brain "
+            + "(\"Turn on the AI features\").";
+
+    /**
+     * The AI features (chat with an AI, Chat/Plan/Agent/Laravel task modes, the offline model, Alt+\\ completion,
+     * editor AI actions). Off on a new installation; an installation that already has settings keeps them on.
+     * The Laravel tools without AI (experts, generators, docs, editor names, tests) work either way.
+     */
+    public static synchronized boolean aiEnabled() {
+        Preferences p = prefs();
+        String v = p.get("aiEnabled", null);
+        if (v == null) {
+            boolean on;
+            try {
+                on = aiOnByDefault(p.keys());
+            } catch (java.util.prefs.BackingStoreException ex) {
+                on = false;
+            }
+            p.putBoolean("aiEnabled", on);
+            return on;
+        }
+        return Boolean.parseBoolean(v);
+    }
+
+    /** The first value of {@link #aiEnabled}: on only when the plugin already saved settings (an update). */
+    static boolean aiOnByDefault(String[] savedKeys) {
+        for (String k : savedKeys) {
+            if (!k.equals("aiEnabled")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static synchronized void setAiEnabled(boolean on) {
+        prefs().putBoolean("aiEnabled", on);
+    }
+
+    /** Throws {@link #AI_OFF} when the AI features are off (every client of a model is made after this check). */
+    public static void requireAi() throws IOException {
+        if (!aiEnabled()) {
+            throw new IOException(AI_OFF);
+        }
+    }
+
     // ---------------------------------------------------------------- providers
 
     /** The provider the chat uses. */
@@ -234,7 +282,7 @@ public final class Settings {
     }
 
     public static boolean offlineEnabled() {
-        return !offlineMode().equals(OFFLINE_OFF);
+        return aiEnabled() && !offlineMode().equals(OFFLINE_OFF);
     }
 
     public static final String ENGINE_OLLAMA = "ollama";
@@ -290,7 +338,7 @@ public final class Settings {
 
     /** Inline completions (Alt+\\ in the editor): on by default. */
     public static boolean aiCompletion() {
-        return prefs().getBoolean("aiCompletion", true);
+        return aiEnabled() && prefs().getBoolean("aiCompletion", true);
     }
 
     /** The Ollama model of the inline completions. */
@@ -511,6 +559,7 @@ public final class Settings {
 
     /** The fallback client for Laravel tasks, or null (none, or the same model as {@link #taskModel}). */
     public static ChatClient taskFallbackClient() throws IOException {
+        requireAi();
         Provider p = provider();
         String m = taskFallbackModel(p);
         return m.isEmpty() || m.equalsIgnoreCase(taskModel(p)) ? null : p.client(baseUrl(p), apiKey(p), m, options());
@@ -518,6 +567,7 @@ public final class Settings {
 
     /** The client for Laravel tasks: the chat's provider with {@link #taskModel}. */
     public static ChatClient taskClient() throws IOException {
+        requireAi();
         Provider p = provider();
         return p.client(baseUrl(p), apiKey(p), taskModel(p), options());
     }
@@ -567,6 +617,7 @@ public final class Settings {
 
     /** The strong model's client, or null (none, or it is already the chat's model). */
     public static ChatClient strongClient(Provider p) throws IOException {
+        requireAi();
         String m = strongModel(p);
         return m.isEmpty() || m.equalsIgnoreCase(model(p)) ? null : p.client(baseUrl(p), apiKey(p), m, options());
     }
@@ -576,6 +627,7 @@ public final class Settings {
     }
 
     public static ChatClient client(Provider p) throws IOException {
+        requireAi();
         return p.client(baseUrl(p), apiKey(p), model(p), options());
     }
 }

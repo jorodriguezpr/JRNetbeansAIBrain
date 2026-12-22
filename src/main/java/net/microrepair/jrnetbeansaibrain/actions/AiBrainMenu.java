@@ -35,51 +35,76 @@ public final class AiBrainMenu {
     }
 
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.Open")
-    @ActionRegistration(displayName = "Open AI Brain Chat")
+    @ActionRegistration(displayName = "Open AI Brain Chat", lazy = false)
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 100)
-    public static final class Open implements ActionListener {
+    public static final class Open extends AiAction {
+        public Open() {
+            super("Open AI Brain Chat");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected String offName() {
+            return "Open AI Brain (Laravel Tools, AI Off)";
+        }
+
+        @Override
+        protected void run(ActionEvent e) {
             ChatTopComponent.openChat();
         }
     }
 
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.Chat")
-    @ActionRegistration(displayName = "Chat Mode (answers, no changes)")
+    @ActionRegistration(displayName = "Chat Mode (answers, no changes)", lazy = false)
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 200, separatorBefore = 150)
-    public static final class Chat implements ActionListener {
+    public static final class Chat extends AiAction {
+        public Chat() {
+            super("Chat Mode (answers, no changes)");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected void run(ActionEvent e) {
             ChatTopComponent.openChat().setWorkMode(WorkMode.CHAT);
         }
     }
 
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.Plan")
-    @ActionRegistration(displayName = "Plan Mode (plan first, then approve)")
+    @ActionRegistration(displayName = "Plan Mode (plan first, then approve)", lazy = false)
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 210)
-    public static final class Plan implements ActionListener {
+    public static final class Plan extends AiAction {
+        public Plan() {
+            super("Plan Mode (plan first, then approve)");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected void run(ActionEvent e) {
             ChatTopComponent.openChat().setWorkMode(WorkMode.PLAN);
         }
     }
 
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.Agent")
-    @ActionRegistration(displayName = "Agent Mode (does the work)")
+    @ActionRegistration(displayName = "Agent Mode (does the work)", lazy = false)
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 220)
-    public static final class Agent implements ActionListener {
+    public static final class Agent extends AiAction {
+        public Agent() {
+            super("Agent Mode (does the work)");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected void run(ActionEvent e) {
             ChatTopComponent.openChat().setWorkMode(WorkMode.AGENT);
         }
     }
 
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.Task")
-    @ActionRegistration(displayName = "Laravel Task Mode (guided, step by step)")
+    @ActionRegistration(displayName = "Laravel Task Mode (guided, step by step)", lazy = false)
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 230)
-    public static final class Task implements ActionListener {
+    public static final class Task extends AiAction {
+        public Task() {
+            super("Laravel Task Mode (guided, step by step)");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected void run(ActionEvent e) {
             ChatTopComponent.openChat().setWorkMode(WorkMode.TASK);
         }
     }
@@ -185,11 +210,15 @@ public final class AiBrainMenu {
     }
 
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.NewProject")
-    @ActionRegistration(displayName = "New Project with AI...")
+    @ActionRegistration(displayName = "New Project with AI...", lazy = false)
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 300, separatorBefore = 250)
-    public static final class NewProject implements ActionListener {
+    public static final class NewProject extends AiAction {
+        public NewProject() {
+            super("New Project with AI...");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected void run(ActionEvent e) {
             ChatTopComponent.openChat().startNewProject();
         }
     }
@@ -205,11 +234,15 @@ public final class AiBrainMenu {
     }
 
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.CustomizeForm")
-    @ActionRegistration(displayName = "Customize a Form...")
+    @ActionRegistration(displayName = "Customize a Form...", lazy = false)
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 307)
-    public static final class CustomizeForm implements ActionListener {
+    public static final class CustomizeForm extends AiAction {
+        public CustomizeForm() {
+            super("Customize a Form...");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected void run(ActionEvent e) {
             ChatTopComponent.openChat().customizeForm();
         }
     }
@@ -225,32 +258,49 @@ public final class AiBrainMenu {
     }
 
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.RunTests")
-    @ActionRegistration(displayName = "Run Tests and Fix")
+    @ActionRegistration(displayName = "Run Tests and Fix", lazy = false)
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 340)
-    public static final class RunTests implements ActionListener {
+    public static final class RunTests extends AiAction {
+        public RunTests() {
+            super("Run Tests and Fix");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected String offName() {
+            return "Run Tests";
+        }
+
+        @Override
+        protected void run(ActionEvent e) {
             ChatTopComponent.openChat().runTests();
         }
     }
 
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.Offline")
-    @ActionRegistration(displayName = "Work Offline / Online")
+    @ActionRegistration(displayName = "Work Offline / Online", lazy = false)
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 390, separatorBefore = 350)
-    public static final class Offline implements ActionListener {
+    public static final class Offline extends AiAction {
+        public Offline() {
+            super("Work Offline / Online");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected void run(ActionEvent e) {
             ChatTopComponent c = ChatTopComponent.openChat();
             c.setOffline(!c.isOffline(), false);
         }
     }
 
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.Providers")
-    @ActionRegistration(displayName = "AI Providers...")
+    @ActionRegistration(displayName = "AI Providers...", lazy = false)
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 400)
-    public static final class Providers implements ActionListener {
+    public static final class Providers extends AiAction {
+        public Providers() {
+            super("AI Providers...");
+        }
+
         @Override
-        public void actionPerformed(ActionEvent e) {
+        protected void run(ActionEvent e) {
             if (ProvidersPanel.showDialog()) {
                 org.openide.windows.TopComponent tc = org.openide.windows.WindowManager.getDefault()
                         .findTopComponent("JRAIBrainChat");
