@@ -1,5 +1,11 @@
 # Changelog - JR NetBeans AI Brain
 
+## 0.9.1 (2026-12-22)
+- **A second laptop's local model over Bluetooth** (jrbtbrain 0.5.0 laptop gateway): new provider **jrbtbrain laptop
+  (local model)** at `http://127.0.0.1:11436` (default `qwen2.5-coder:14b`), treated as local (no privacy filter, the
+  local context size). It can also be the offline model: Offline model > Run it with > **The laptop's model**
+  (16k context). A clear message when the laptop does not answer.
+
 ## 0.9.0 (2026-12-22)
 Faster and more exact online answers (Ollama Cloud, the jrbtbrain bridge and the other providers):
 - **Project context**: before the AI's first step, the models the request names with their columns, fillable fields

@@ -1241,7 +1241,7 @@ public final class ChatTopComponent extends TopComponent {
     private static void freeOfflineModel() {
         if (Settings.offlineBuiltin()) {
             new RequestProcessor("JRNetbeansAIBrain-unload").post(() -> Settings.runner().stopServer());
-        } else if (Settings.provider() != Provider.OLLAMA_LOCAL) {
+        } else if (!Settings.provider().runsLocally()) {
             OllamaClient c = Settings.offlineClient();
             new RequestProcessor("JRNetbeansAIBrain-unload").post(c::unload);
         }
@@ -1309,6 +1309,15 @@ public final class ChatTopComponent extends TopComponent {
             client = Settings.runner().acquire(Settings.builtinModel(), context, answer, () -> loopStop);
         }
         if (client == null) {
+            if (Settings.offlineLaptop()) {
+                ui(() -> {
+                    addError("The laptop's model " + model + " does not answer. Start start-laptop-bridge.cmd on this PC and "
+                            + "start-laptop-gateway.cmd on the laptop (Ollama running there, the model pulled), or choose "
+                            + "another offline model in [the settings](jrbrain:options).");
+                    status.setText("OFFLINE: the laptop does not answer.");
+                });
+                return null;
+            }
             ui(() -> {
                 addError("The offline model " + model + " is not installed on this PC. When you have internet, "
                         + (builtin ? "press Install in [the settings](jrbrain:options)." : "run `ollama pull " + model
@@ -2512,7 +2521,7 @@ public final class ChatTopComponent extends TopComponent {
                 afterMessage(null, runFor);
             });
             if (off != null && Settings.offlineEnabled() && ChatClient.isOutage(ex)
-                    && clientProvider != Provider.OLLAMA_LOCAL) {
+                    && (clientProvider == null || !clientProvider.runsLocally())) {
                 outage(a, off, runFor, ex);
             }
         } catch (RuntimeException ex) {
@@ -3054,7 +3063,7 @@ public final class ChatTopComponent extends TopComponent {
         } catch (IOException | RuntimeException ex) {
             endStep(step, false, String.valueOf(ex.getMessage()));
             if (!local && ex instanceof IOException && Settings.offlineEnabled() && ChatClient.isOutage((IOException) ex)
-                    && formClient != null && Settings.provider() != Provider.OLLAMA_LOCAL) {
+                    && formClient != null && !Settings.provider().runsLocally()) {
                 customOffline(c, id, request, (IOException) ex);
             } else {
                 ui(() -> addError("The form was not changed: " + ex.getMessage()));

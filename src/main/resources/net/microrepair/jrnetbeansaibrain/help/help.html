@@ -496,6 +496,20 @@ Bluetooth once), and it uses the USB cable by itself when it is plugged in.</li>
 </ul>
 
 <!-- ===================================================================== -->
+<h2><a name="laptop">A second laptop's model over Bluetooth</a></h2>
+<p>When this PC cannot use the network, the Ollama model of another laptop (best with an NVIDIA GPU) can answer over
+Bluetooth, with the jrbtbrain laptop gateway (jrbtbrain 0.5.0, docs/LAPTOP.md): <code>setup-laptop.cmd</code> and
+<code>start-laptop-gateway.cmd</code> on the laptop, <code>laptop-link.ps1</code> and <code>start-laptop-bridge.cmd</code>
+on this PC. No network is used: the two machines talk over a Bluetooth serial link, like the phone.</p>
+<ul>
+<li><b>As a provider</b>: choose <b>jrbtbrain laptop (local model)</b> in the AI list (address
+<code>http://127.0.0.1:11436</code>, model <code>qwen2.5-coder:14b</code> by default; Load models lists the laptop's).
+It counts as local: the privacy filter stays off and the local context size is used.</li>
+<li><b>As the offline model</b>: Settings &gt; Offline model &gt; Run it with: <b>The laptop's model</b>. When Ollama
+Cloud cannot be reached, the laptop answers (with a 16k context).</li>
+</ul>
+
+<!-- ===================================================================== -->
 <h2><a name="knowledge">Knowledge cards</a></h2>
 <p>The plugin has 57 Laravel knowledge cards: migrations, models, Form Requests, controllers, routes, Blade, tests,
 factories, enums, policies, queues, events, APIs with Sanctum, uploads, caching, security, deployment, and what is

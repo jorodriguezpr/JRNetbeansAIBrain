@@ -34,6 +34,10 @@ public enum Provider {
             "Ollama Cloud through the phone (Bluetooth or USB) with the jrbtbrain bridge. Start the bridge first; "
             + "the phone app adds the key.",
             List.of("glm-5.3-flash", "kimi-k2.7-code", "gpt-oss:120b")),
+    JRBTBRAIN_LAPTOP("jrbtbrain laptop (local model)", Api.OLLAMA, "http://127.0.0.1:11436", "qwen2.5-coder:14b", "", false,
+            "The Ollama model of your other laptop, over Bluetooth with the jrbtbrain laptop gateway (no network). "
+            + "Start start-laptop-bridge.cmd here and start-laptop-gateway.cmd on the laptop first.",
+            List.of("qwen2.5-coder:14b", "qwen2.5-coder:32b", "qwen2.5-coder:7b", "qwen3:14b")),
     CLAUDE("Claude (Anthropic)", Api.ANTHROPIC, "https://api.anthropic.com", "claude-sonnet-5-5", "ANTHROPIC_API_KEY",
             true, "Key: console.anthropic.com > API keys. Prompt caching is on.",
             List.of("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2")),
@@ -75,6 +79,11 @@ public enum Provider {
         this.needsKey = needsKey;
         this.help = help;
         this.suggestedModels = models;
+    }
+
+    /** The model runs on a machine of the developer (this PC, the LAN, or the laptop over Bluetooth). */
+    public boolean runsLocally() {
+        return this == OLLAMA_LOCAL || this == JRBTBRAIN_LAPTOP;
     }
 
     /** Preference id, e.g. "ollama_cloud". */
@@ -125,7 +134,7 @@ public enum Provider {
                 break;
             default:
                 c = new OllamaClient(b, apiKey, m, o.think, o.temperature, o.idleTimeoutSeconds)
-                        .localLimits(this == OLLAMA_LOCAL ? o.localContextTokens : 0, 0, "");
+                        .localLimits(runsLocally() ? o.localContextTokens : 0, 0, "");
                 break;
         }
         return c.named(label);

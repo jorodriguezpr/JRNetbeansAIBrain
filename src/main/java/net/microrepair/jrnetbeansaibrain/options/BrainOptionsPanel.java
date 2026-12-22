@@ -93,7 +93,7 @@ final class BrainOptionsPanel extends JPanel {
     private final JButton offlineCheck = new JButton("Check");
     private final JLabel offlineStatus = new JLabel(" ");
     private final JComboBox<String> engine = new JComboBox<>(new String[] {
-        "Built-in runner (no Ollama needed)", "Ollama"});
+        "Built-in runner (no Ollama needed)", "Ollama", "The laptop's model (jrbtbrain, Bluetooth)"});
     private final JComboBox<LocalRunner.Model> builtinModel = new JComboBox<>(LocalRunner.Model.values());
     private final JButton install = new JButton("Install");
     private final JLabel installStatus = new JLabel(" ");
@@ -150,6 +150,9 @@ final class BrainOptionsPanel extends JPanel {
         builtinModel.addActionListener(e -> showInstall());
         engineCards.add(bi, "builtin");
         engineCards.add(ol, "ollama");
+        engineCards.add(new JLabel("<html>The model of the provider <b>jrbtbrain laptop (local model)</b> (address and model "
+                + "in AI providers),<br>over Bluetooth: start-laptop-bridge.cmd here, start-laptop-gateway.cmd on the "
+                + "laptop.</html>"), "laptop");
         engine.addActionListener(e -> showEngine());
         oy = row(off, oy, "Run it with:", engine);
         oy = full(off, oy, engineCards);
@@ -260,7 +263,7 @@ final class BrainOptionsPanel extends JPanel {
 
     private void showEngine() {
         ((java.awt.CardLayout) engineCards.getLayout()).show(engineCards, engine.getSelectedIndex() == 0 ? "builtin"
-                : "ollama");
+                : engine.getSelectedIndex() == 2 ? "laptop" : "ollama");
     }
 
     private void install() {
@@ -341,7 +344,7 @@ final class BrainOptionsPanel extends JPanel {
         taskFallback.setText(Settings.prefs().get("taskFallback", ""));
         offline.setSelectedIndex(Math.max(0, java.util.Arrays.asList(OFFLINE_VALUES).indexOf(Settings.offlineMode())));
         offlineModel.getEditor().setItem(Settings.offlineOllamaModel());
-        engine.setSelectedIndex(Settings.offlineBuiltin() ? 0 : 1);
+        engine.setSelectedIndex(Settings.offlineBuiltin() ? 0 : Settings.offlineLaptop() ? 2 : 1);
         builtinModel.setSelectedItem(Settings.builtinModel());
         showEngine();
         showInstall();
@@ -385,7 +388,8 @@ final class BrainOptionsPanel extends JPanel {
         p.put("taskFallback", taskFallback.getText().trim());
         p.put("offlineMode", OFFLINE_VALUES[Math.max(0, offline.getSelectedIndex())]);
         p.put("offlineModel", text(offlineModel));
-        p.put("offlineEngine", engine.getSelectedIndex() == 0 ? Settings.ENGINE_BUILTIN : Settings.ENGINE_OLLAMA);
+        p.put("offlineEngine", engine.getSelectedIndex() == 0 ? Settings.ENGINE_BUILTIN
+                : engine.getSelectedIndex() == 2 ? Settings.ENGINE_LAPTOP : Settings.ENGINE_OLLAMA);
         p.put("builtinModel", ((LocalRunner.Model) builtinModel.getSelectedItem()).name());
         p.put("offlineUrl", offlineUrl.getText().trim());
         p.putBoolean("think", think.isSelected());

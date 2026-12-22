@@ -207,7 +207,7 @@ public final class Settings {
             case PRIVACY_ALWAYS:
                 return true;
             default:
-                return !(p == Provider.OLLAMA_LOCAL || p == Provider.OPENAI_COMPATIBLE)
+                return !(p.runsLocally() || p == Provider.OPENAI_COMPATIBLE)
                         || !ChatClient.isLocalAddress(c.endpoint()) || c.sendsToCloud();
         }
     }
@@ -217,7 +217,7 @@ public final class Settings {
      * server). A cloud model served through a local Ollama is not local.
      */
     public static boolean isLocal(Provider p) {
-        return (p == Provider.OLLAMA_LOCAL || p == Provider.OPENAI_COMPATIBLE)
+        return (p.runsLocally() || p == Provider.OPENAI_COMPATIBLE)
                 && ChatClient.isLocalAddress(baseUrl(p)) && !ChatClient.isCloudModelName(model(p));
     }
 
@@ -239,6 +239,12 @@ public final class Settings {
 
     public static final String ENGINE_OLLAMA = "ollama";
     public static final String ENGINE_BUILTIN = "builtin";
+    /** The offline model is the laptop's, through the jrbtbrain laptop bridge (Bluetooth). */
+    public static final String ENGINE_LAPTOP = "laptop";
+
+    public static boolean offlineLaptop() {
+        return ENGINE_LAPTOP.equals(prefs().get("offlineEngine", ENGINE_OLLAMA));
+    }
 
     /** True = the offline model runs in the plugin's own runner; false = in Ollama. */
     public static boolean offlineBuiltin() {
@@ -295,7 +301,8 @@ public final class Settings {
 
     /** The name of the offline model, for messages. */
     public static String offlineModel() {
-        return offlineBuiltin() ? builtinModel().shortName : offlineOllamaModel();
+        return offlineBuiltin() ? builtinModel().shortName : offlineLaptop() ? model(Provider.JRBTBRAIN_LAPTOP) + " (laptop)"
+                : offlineOllamaModel();
     }
 
     public static String offlineOllamaModel() {
@@ -310,6 +317,14 @@ public final class Settings {
 
     /** The client of the offline model: small context, short answers, out of memory after 5 minutes. */
     public static net.microrepair.jrnetbeansaibrain.core.OllamaClient offlineClient() {
+        if (offlineLaptop()) {
+            // the laptop has a GPU and room: a bigger context than the PC's own offline model
+            net.microrepair.jrnetbeansaibrain.core.OllamaClient c = new net.microrepair.jrnetbeansaibrain.core.OllamaClient(
+                    baseUrl(Provider.JRBTBRAIN_LAPTOP), "", model(Provider.JRBTBRAIN_LAPTOP), false, 0.2,
+                    Math.max(300, idleTimeoutSeconds())).localLimits(16384, 3000, offlineKeepMinutes() + "m");
+            c.named("Offline (laptop)");
+            return c;
+        }
         return offlineClient(offlineUrl(), offlineOllamaModel());
     }
 

@@ -144,6 +144,11 @@ method that open the page (now opening the new one), and the routes and methods 
 `.js` file uses keep their names. A preview with check boxes comes first; every file is a diff to accept; Undo takes
 back the copy.
 
+### A second laptop's model over Bluetooth (0.9.1)
+
+With the jrbtbrain laptop gateway, the Ollama model of another laptop answers over Bluetooth (no network): provider
+**jrbtbrain laptop (local model)**, or the offline model ("Run it with: The laptop's model").
+
 ### Faster and more exact online answers (0.9.0)
 
 - **Project context**: the AI gets the models, columns, routes and files of each request before its first step, so it
