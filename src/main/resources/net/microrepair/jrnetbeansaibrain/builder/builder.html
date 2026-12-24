@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="builder-token" content="@@TOKEN@@">
+<title>Visual Builder - Laravel</title>
+<link rel="stylesheet" href="/builder.css">
+</head>
+<body>
+<header class="top">
+    <div class="brand">Visual Builder <span id="project" class="muted"></span></div>
+    <div class="group">
+        <button id="btnNew" title="A new empty page">New</button>
+        <select id="openSel" title="Open a page you saved"><option value="">Open...</option></select>
+        <select id="tableSel" title="Start from a database table"><option value="">From a table...</option></select>
+        <select id="viewSel" title="Open a Blade page of the project in the builder (pages written by hand too)"><option value="">Open a Blade view...</option></select>
+        <button id="btnReadDb" title="Read the tables of the database (needs php and the project's .env)" hidden>Read database</button>
+    </div>
+    <div class="group">
+        <button id="btnUndo" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="btnRedo" title="Redo (Ctrl+Y)">Redo</button>
+    </div>
+    <div class="group right">
+        <select id="cssSel" title="CSS framework of the page">
+            <option value="">CSS: the project's</option>
+            <option value="tailwind">Tailwind</option>
+            <option value="bootstrap">Bootstrap 5</option>
+            <option value="plain">No framework</option>
+        </select>
+        <label class="live" title="Write the Blade view on every change, to see it in your running app"><input type="checkbox" id="liveChk"> Live</label>
+        <button id="btnSave" title="Save the design (Ctrl+S)">Save</button>
+        <button id="btnBuild" class="primary" title="Make the view, controller and routes; review them in NetBeans">Build page</button>
+    </div>
+</header>
+
+<main class="layout">
+    <aside class="palette" id="palette">
+        <h3>Fields</h3>
+        <div class="items" data-group="fields"></div>
+        <h3>Choices</h3>
+        <div class="items" data-group="choices"></div>
+        <h3>Layout</h3>
+        <div class="items" data-group="layout"></div>
+        <h3>Content and actions</h3>
+        <div class="items" data-group="content"></div>
+        <p class="hint">Drag parts onto the page. Click a part to change it; double-click a label to rename it. Del removes, Ctrl+D copies, Alt+Up/Down moves.</p>
+    </aside>
+
+    <section class="center">
+        <div class="pagebar">
+            <input id="pageTitle" class="title" placeholder="Page title">
+            <span id="viewInfo" class="muted"></span>
+        </div>
+        <div class="viewtabs">
+            <button data-view="design" class="on" title="The parts of the page">Design</button>
+            <button data-view="app" title="The page as your running app shows it">App (live)</button>
+        </div>
+        <div class="canvas" id="canvas"></div>
+        <div class="apppane" id="apppane" hidden>
+            <div class="appbar">
+                <input id="appUrl" placeholder="http://127.0.0.1:8000/customers/1/edit" title="The address of this page in your running app">
+                <button id="btnAppReload">Reload</button>
+                <button id="btnAppOpen">Open in the browser</button>
+            </div>
+            <div id="appHint" class="muted">Shows the page from your running app (php artisan serve or your web server), with its own CSS, JavaScript and data. Turn on Live to see each change; if the app does not allow being shown here, use Open in the browser.</div>
+            <iframe id="appFrame" title="The page in the app"></iframe>
+        </div>
+        <div class="assistant">
+            <div class="row">
+                <input id="askText" placeholder="Describe a new page (a customer form with name, email, phone, notes) or a change (add city; make email required; two columns)">
+                <button id="btnAskNew" title="Make a new page from the words">New page</button>
+                <button id="btnAskChange" title="Change this page with the words">Change</button>
+            </div>
+            <div id="askInfo" class="muted"></div>
+        </div>
+    </section>
+
+    <aside class="side">
+        <nav class="tabs">
+            <button data-tab="props" class="on">Part</button>
+            <button data-tab="page">Page</button>
+            <button data-tab="code">Code</button>
+        </nav>
+        <div class="tab" id="tab-props"></div>
+        <div class="tab" id="tab-page" hidden></div>
+        <div class="tab" id="tab-code" hidden>
+            <div class="codebar">
+                <select id="codeFile" title="The files the page makes"></select>
+                <button id="btnCopy" class="right">Copy</button>
+            </div>
+            <div id="codePath" class="muted"></div>
+            <pre id="code"></pre>
+        </div>
+    </aside>
+</main>
+
+<div class="modal-back" id="jsModal" hidden>
+    <div class="jsdialog" role="dialog" aria-modal="true" aria-labelledby="jsTitle">
+        <div class="jshead"><b id="jsTitle">JavaScript</b><span class="muted" id="jsSub"></span></div>
+        <div class="jsbody" id="jsBody"></div>
+        <div class="jsfoot">
+            <button id="jsOpen" title="Show this code in the NetBeans editor">Open in NetBeans</button>
+            <span class="muted" id="jsInfo"></span>
+            <button id="jsCancel" class="right" title="Close without changing anything (Esc)">Cancel</button>
+            <button id="jsUpdate" class="primary" disabled title="Write the changed code into its file (Ctrl+S)">Update code</button>
+        </div>
+    </div>
+</div>
+<footer class="status" id="status">Starting...</footer>
+<script src="/builder.js"></script>
+</body>
+</html>

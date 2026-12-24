@@ -105,8 +105,8 @@ graphics card, expect about half a minute to a minute for a short answer. Nothin
 ### Laravel experts: work without an AI (offline)
 
 When the chat works offline, Laravel experts built into the plugin answer first. They write the code themselves, from
-the project's own files, in seconds. They need no AI model; the small local model is asked only when a request names no
-fields. They know Laravel 10, 11, 12 and 13 and follow the project: its version (`casts()` or `$casts`,
+the project's own files, in seconds. They need no AI model; the AI is asked only when a request names no fields (the
+provider chosen in the chat's **AI:** list, or the local model while working offline; never with the AI features off). They know Laravel 10, 11, 12 and 13 and follow the project: its version (`casts()` or `$casts`,
 bootstrap/app.php or the kernels), CSS framework (Tailwind, Bootstrap or none), layout, flash message, PHPUnit or Pest,
 and its existing fields.
 
@@ -157,6 +157,28 @@ the 14B on a PC or laptop with an NVIDIA graphics card (about 11 GB of graphics 
 With Ollama, `ollama pull` is all you need. The built-in runner downloads the 7B by itself (Install button). The GGUF
 links are for a PC without internet: download the file on another machine, copy it over, and load it into Ollama with a
 one-line `Modelfile` (`FROM ./qwen2.5-coder-14b-instruct-q4_k_m.gguf`, then `ollama create qwen2.5-coder:14b -f Modelfile`).
+
+### Visual Builder: drag-and-drop Laravel pages (0.11.0)
+
+Tools > AI Brain > **Visual Builder (Drag and Drop Laravel Pages)...** opens a page builder in the browser (on this
+computer only) for the Laravel project chosen in the chat. It works without AI, also with the AI features off.
+
+- **Parts**: forms, cards, rows/columns, tabs, about 20 field types, headings, alerts, tables, buttons, line items
+  (master-detail) and Blade code; drag them onto the page and change them in the Part tab.
+- **Kinds**: a page, a whole module (list with search, filters, sorting and paging; create, edit, show, delete) or a
+  modal; made with **Blade or Livewire** (3 or 2); optionally also a **JSON API** with an OpenAPI file.
+- **Existing pages**: open hand-written Blade views, **Laravel Aire** forms, tabs and `@include`d files (edited in place);
+  wrappers it does not model are kept as written.
+- **JavaScript**: the functions that run when a button or form is clicked, sent or changed are linked to the part;
+  *Edit code* works on every part; *Make a function for an event* writes a part's handler in the page or a loaded `.js`.
+- **Build** sends the view, controller (with validation), routes and, when asked, migration and model to the AI Brain
+  window as changes you accept one by one, with Undo; **Live** writes the views at once and the *App (live)* tab shows
+  the real page.
+- **Words**: rules turn lists of fields and simple changes into parts; anything else goes to the **AI chosen in AI
+  Brain** (any provider, or the offline model while working offline), with the privacy filter as for the chat.
+
+Files it makes start with a `jrbuilder` marker (building again replaces only those); designs live in
+`resources/builder/NAME.json`. The builder comes from JR NetBeans Pilot 0.6.0-0.10.0.
 
 ### AI features on / off (0.10.0)
 

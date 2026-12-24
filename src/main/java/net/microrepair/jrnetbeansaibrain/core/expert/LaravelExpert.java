@@ -423,7 +423,7 @@ public final class LaravelExpert {
                     + "(for example *price decimal, stock integer default 0*).\n");
         }
         if (usedAi) {
-            m.append("\nThe request named no fields, so the offline model suggested them.\n");
+            m.append("\nThe request named no fields, so the AI suggested them.\n");
         } else if (s.fields.size() == 1 && s.fields.get(0).name.equals("name") && !q.toLowerCase(Locale.ROOT)
                 .contains("name")) {
             m.append("\nThe request named no fields, so the table has a `name` column; add more with *add fields "

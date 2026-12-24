@@ -1,5 +1,18 @@
 # Changelog - JR NetBeans AI Brain
 
+## 0.11.0 (2026-12-23)
+- **Visual Builder** (Tools > AI Brain > Visual Builder): the drag-and-drop Laravel page builder of JR NetBeans Pilot
+  0.6.0-0.10.0, in the browser on 127.0.0.1 with a token. Pages, whole modules (list with search, filters, sorting,
+  paging; create, edit, show, delete) and modals; Blade or Livewire 3/2; optional JSON API with OpenAPI; line items;
+  opens hand-written Blade views, Laravel Aire forms, tabs and `@include`d files (edited in place); JavaScript linked to
+  buttons and forms, *Edit code* on every part, *Make a function for an event*. Build offers the files one by one in
+  the AI Brain window with Undo; Live writes the views at once with Undo. Works with the AI features off.
+- **The Laravel tools use the AI chosen in AI Brain**: the Visual Builder's words and the experts' field suggestions
+  now go to the provider chosen in the chat's **AI:** list (any provider), or to the offline model while working
+  offline, with the privacy filter as for the chat. Before, the experts only asked the offline model, and only while
+  working offline. Nothing is asked while the AI features are off.
+- Help: new topic *Visual Builder*; the experts topic says which AI they ask.
+
 ## 0.10.0 (2026-12-22)
 - **AI features on / off** (Tools > Options > Advanced > AI Brain > **Turn on the AI features**). **A new installation
   starts with them off**; an update keeps them on when the plugin already had settings. While off: the menus hide the

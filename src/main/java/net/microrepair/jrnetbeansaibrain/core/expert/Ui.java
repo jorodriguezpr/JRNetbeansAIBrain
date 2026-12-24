@@ -19,36 +19,36 @@
 package net.microrepair.jrnetbeansaibrain.core.expert;
 
 /** CSS classes of the generated views for the project's CSS framework (Tailwind, Bootstrap 5 or none). */
-final class Ui {
-    final String page;
-    final String header;
-    final String h1;
-    final String primary;
-    final String secondary;
-    final String link;
-    final String danger;
-    final String muted;
-    final String tableWrap;
-    final String table;
-    final String th;
-    final String td;
-    final String actions;
-    final String field;
-    final String label;
-    final String input;
-    final String select;
-    final String textarea;
-    final String invalid;
-    final String error;
-    final String checkRow;
-    final String checkbox;
-    final String alert;
-    final String card;
-    final String dl;
-    final String dt;
-    final String dd;
-    final String buttons;
-    final String pagination;
+public final class Ui {
+    public final String page;
+    public final String header;
+    public final String h1;
+    public final String primary;
+    public final String secondary;
+    public final String link;
+    public final String danger;
+    public final String muted;
+    public final String tableWrap;
+    public final String table;
+    public final String th;
+    public final String td;
+    public final String actions;
+    public final String field;
+    public final String label;
+    public final String input;
+    public final String select;
+    public final String textarea;
+    public final String invalid;
+    public final String error;
+    public final String checkRow;
+    public final String checkbox;
+    public final String alert;
+    public final String card;
+    public final String dl;
+    public final String dt;
+    public final String dd;
+    public final String buttons;
+    public final String pagination;
 
     private Ui(String css) {
         switch (css) {
@@ -150,17 +150,17 @@ final class Ui {
         }
     }
 
-    static Ui of(String css) {
+    public static Ui of(String css) {
         return new Ui(css);
     }
 
     /** {@code class="..."} with a space before it, or "" when there are no classes. */
-    static String cls(String c) {
+    public static String cls(String c) {
         return c == null || c.isEmpty() ? "" : " class=\"" + c + "\"";
     }
 
     /** The class of an input that turns red when its field has an error. */
-    String inputClass(String base, String field) {
+    public String inputClass(String base, String field) {
         if (base.isEmpty()) {
             return "";
         }

@@ -179,6 +179,17 @@ public final class AiBrainMenu {
         }
     }
 
+    /** 0.11.0: the drag-and-drop Visual Builder (works with the AI off; the AI chosen here helps when it is on). */
+    @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.VisualBuilder")
+    @ActionRegistration(displayName = "Visual Builder (Drag and Drop Laravel Pages)...")
+    @ActionReference(path = "Menu/Tools/JRAIBrain", position = 2379)
+    public static final class VisualBuilder implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            ChatTopComponent.openChat().visualBuilder();
+        }
+    }
+
     @ActionID(category = "Tools", id = "net.microrepair.jrnetbeansaibrain.menu.CheckNames")
     @ActionRegistration(displayName = "Laravel Expert: Find Wrong Route and View Names")
     @ActionReference(path = "Menu/Tools/JRAIBrain", position = 2380)

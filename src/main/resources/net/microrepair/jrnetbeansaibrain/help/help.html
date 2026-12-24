@@ -37,6 +37,7 @@ td { padding: 4px; vertical-align: top; border-bottom: 1px solid #e3e3e3; }
 <a href="#experts">Laravel experts (no AI)</a> &middot;
 <a href="#duplicatetab">Duplicate a tab</a> &middot;
 <a href="#duplicatepage">Duplicate a page / form</a> &middot;
+<a href="#builder">Visual Builder</a> &middot;
 <a href="#knowledge">Knowledge cards</a> &middot;
 <a href="#privacy">Privacy filter</a> &middot;
 <a href="#forms">Forms from PDF/DOCX</a> &middot;
@@ -257,8 +258,9 @@ to a minute. Nothing goes to the internet.</li>
 <!-- ===================================================================== -->
 <h2><a name="experts">Laravel experts (no AI)</a></h2>
 <p>When the chat works offline, Laravel experts built into the plugin answer first. They write the code themselves,
-from the project's own files, in seconds, without an AI model. The local model is only asked for the fields of an
-entity when your request lists none. They know Laravel 10, 11, 12 and 13 and follow your project: its version
+from the project's own files, in seconds, without an AI model. The AI is only asked for the fields of an entity when
+your request lists none: the provider chosen in the <b>AI:</b> list, or the offline model while working offline (and
+never when the AI features are off). The privacy filter applies as for the chat. They know Laravel 10, 11, 12 and 13 and follow your project: its version
 (<code>casts()</code> or <code>$casts</code>, bootstrap/app.php or the kernels), CSS framework (Tailwind, Bootstrap or none),
 layout, flash message, PHPUnit or Pest, and the style of your existing fields.</p>
 <table>
@@ -531,6 +533,31 @@ It counts as local: the privacy filter stays off and the local context size is u
 <li><b>As the offline model</b>: Settings &gt; Offline model &gt; Run it with: <b>The laptop's model</b>. When Ollama
 Cloud cannot be reached, the laptop answers (with a 16k context).</li>
 </ul>
+
+<!-- ===================================================================== -->
+<h2><a name="builder">Visual Builder</a></h2>
+<p>A drag-and-drop page builder for Laravel that opens in your browser (on this computer only). Start it with Tools &gt;
+AI Brain &gt; <b>Visual Builder (Drag and Drop Laravel Pages)...</b> after choosing the Laravel project at the top of the
+chat. It works without AI, and with the AI features off.</p>
+<ul>
+<li><b>Parts</b>: forms, cards, rows and columns, tabs, about 20 field types, headings, alerts, tables, buttons, line items
+(master-detail) and Blade code. Drag them onto the page; the Part tab changes the selected one.</li>
+<li><b>Kinds</b>: a page, a whole module (list with search, filters, sorting and paging, create, edit, show, delete), or
+a modal. <b>Made with</b>: Blade or Livewire (3 or 2). Optionally also a JSON API with an OpenAPI file.</li>
+<li><b>Existing pages</b>: <i>Open a Blade view...</i> reads hand-written views, Laravel Aire forms, tabs and
+<code>@include</code>d files (edit them in place) and keeps wrappers it does not model.</li>
+<li><b>JavaScript</b>: buttons and forms show which functions run when they are clicked, sent or changed. <i>Edit code</i>
+works on every part; <i>Make a function for an event</i> writes the handler of a part, in the page or in a loaded
+<code>.js</code> file.</li>
+<li><b>Build</b>: the view, the controller (with validation), the routes and, when asked, the migration and model come back
+to this window as changes you accept one by one, with Undo. <b>Live</b> writes the views at once (Undo here too) and the
+<b>App (live)</b> tab shows the real page.</li>
+<li><b>Words</b>: type <i>a customer form with name, email, phone, birth date</i> or <i>add notes; make email
+required</i>. Rules handle lists of fields and simple changes; anything else goes to the AI chosen in the <b>AI:</b> list
+(or the offline model while working offline), with the privacy filter as for the chat.</li>
+</ul>
+<p>Files it makes start with a <code>jrbuilder</code> marker; building again replaces only those files. Designs are saved
+in <code>resources/builder/NAME.json</code>; open one in the editor and start the builder to continue it.</p>
 
 <!-- ===================================================================== -->
 <h2><a name="knowledge">Knowledge cards</a></h2>

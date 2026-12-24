@@ -26,27 +26,27 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /** An invented small Laravel project in a temporary folder, for the 0.8.0 tests. */
-final class TestProject {
+public final class TestProject {
 
     final Path dir;
 
-    TestProject(Path dir) {
+    public TestProject(Path dir) {
         this.dir = dir;
     }
 
-    TestProject file(String name, String text) throws Exception {
+    public TestProject file(String name, String text) throws Exception {
         Path p = dir.resolve(name);
         Files.createDirectories(p.getParent());
         Files.writeString(p, text, StandardCharsets.UTF_8);
         return this;
     }
 
-    String read(String name) throws Exception {
+    public String read(String name) throws Exception {
         return Files.readString(dir.resolve(name), StandardCharsets.UTF_8);
     }
 
     /** Laravel {@code major} with Tailwind, an @extends layout, a categories table and its model. */
-    TestProject laravel(int major) throws Exception {
+    public TestProject laravel(int major) throws Exception {
         file("artisan", "#!/usr/bin/env php\n");
         file("composer.json", "{\"require\": {\"php\": \"^8." + (major <= 10 ? 1 : major <= 12 ? 2 : 3)
                 + "\", \"laravel/framework\": \"^" + major + ".0\"}}");

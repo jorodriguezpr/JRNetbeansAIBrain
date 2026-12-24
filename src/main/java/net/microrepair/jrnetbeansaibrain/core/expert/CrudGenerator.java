@@ -644,7 +644,7 @@ public final class CrudGenerator {
     }
 
     /** The PHP file with a "use" line added after the last one (or after the namespace / opening tag). */
-    static String withUse(String php, String cls) {
+    public static String withUse(String php, String cls) {
         if (Pattern.compile("(?m)^use\\s+" + Pattern.quote(cls) + "\\s*;").matcher(php).find()) {
             return php;
         }
@@ -704,7 +704,12 @@ public final class CrudGenerator {
 
     /** The page inside the project's layout. */
     private String wrap(String title, String body) {
-        String b = indent(body, layoutIndent());
+        return wrapPage(p, title, body);
+    }
+
+    /** A page body inside the project's layout (also used by the visual builder). */
+    public static String wrapPage(LaravelProfile p, String title, String body) {
+        String b = indent(body, p.layout.equals("x-app-layout") ? 12 : 4);
         switch (p.layout) {
             case "x-app-layout":
                 return "<x-app-layout>\n    <x-slot name=\"header\">\n"
@@ -721,10 +726,6 @@ public final class CrudGenerator {
         }
     }
 
-    private int layoutIndent() {
-        return p.layout.equals("x-app-layout") ? 12 : p.layout.equals("x-layouts.app") ? 4 : 4;
-    }
-
     static String indent(String text, int n) {
         String pad = " ".repeat(n);
         StringBuilder b = new StringBuilder();
@@ -739,9 +740,14 @@ public final class CrudGenerator {
     }
 
     private void layoutFile() {
+        add(layoutChange(p, notes));
+    }
+
+    /** A simple layout when the project has none (also used by the visual builder); notes get what to do. */
+    public static Change layoutChange(LaravelProfile p, List<String> notes) {
         boolean vite = p.exists("vite.config.js") && p.exists("resources/css/app.css") && p.exists("resources/js/app.js");
         boolean bootstrap = p.css.equals("bootstrap");
-        add(Change.create("resources/views/layouts/app.blade.php", "<!DOCTYPE html>\n"
+        Change c = Change.create("resources/views/layouts/app.blade.php", "<!DOCTYPE html>\n"
                 + "<html lang=\"{{ str_replace('_', '-', app()->getLocale()) }}\">\n<head>\n"
                 + "    <meta charset=\"utf-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
                 + "    <meta name=\"csrf-token\" content=\"{{ csrf_token() }}\">\n"
@@ -751,11 +757,12 @@ public final class CrudGenerator {
                 : "") + ">\n"
                 + "    <main" + (p.css.equals("tailwind") ? " class=\"mx-auto max-w-5xl px-4 py-8\"" : bootstrap
                 ? " class=\"container py-4\"" : "") + ">\n"
-                + "        @yield('content')\n    </main>\n</body>\n</html>\n", "A simple layout for the new pages"));
+                + "        @yield('content')\n    </main>\n</body>\n</html>\n", "A simple layout for the new pages");
         if (vite) {
             notes.add("The new layout loads the CSS with @vite: run npm install and npm run dev (or npm run build) to see "
                     + "the styles.");
         }
+        return c;
     }
 
     private String flashBlock() {

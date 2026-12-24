@@ -812,8 +812,9 @@ public final class ChatTopComponent extends TopComponent {
                 boolean done = false;
                 try {
                     // with the AI off the mode box is hidden: changes are still offered one by one
+                    // 0.11.0: the experts ask the chosen provider online too (the offline model when offline)
                     done = runExpert(a, runFor, q, off.file, !aiOn || w != WorkMode.CHAT && w != WorkMode.PLAN, false,
-                            offline && aiOn);
+                            aiOn);
                 } finally {
                     if (done || expertCommand) {
                         if (!done) {
@@ -1550,6 +1551,173 @@ public final class ChatTopComponent extends TopComponent {
         }
     }
 
+    // ---------------------------------------------------------------- 0.11.0: the Visual Builder
+
+    private static final Map<Path, net.microrepair.jrnetbeansaibrain.core.builder.BuilderServer> BUILDERS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * 0.11.0 (from JR NetBeans Pilot 0.6.0-0.10.0): the Visual Builder, a drag-and-drop page builder in the browser
+     * (on 127.0.0.1 only, with a token). It makes Blade pages, modules, modals, Livewire and JSON APIs, opens existing
+     * views (Aire, tabs, includes) and links their JavaScript, all without AI; the AI chosen here (a provider, or the
+     * offline model while working offline) only helps with what the rules cannot do from words. Built files come back
+     * to this window, one by one, with Undo. Works with the AI features off too.
+     */
+    public void visualBuilder() {
+        if (current == null || current.root == null || !java.nio.file.Files.isRegularFile(current.root.resolve("artisan"))) {
+            addError("Choose a Laravel project first (the list at the top).");
+            return;
+        }
+        final Path root = current.root;
+        EditorBridge.State es = EditorBridge.state();
+        String rel = es == null || es.file() == null || !Path.of(es.file()).toAbsolutePath().startsWith(root) ? ""
+                : relTo(root, es.file()).replace('\\', '/');
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^resources/builder/([a-z0-9\\-]+)\\.json$").matcher(rel);
+        final String open = m.find() ? m.group(1) : "";
+        RP.post(() -> {
+            try {
+                net.microrepair.jrnetbeansaibrain.core.builder.BuilderServer s = BUILDERS.computeIfAbsent(root,
+                        r -> new net.microrepair.jrnetbeansaibrain.core.builder.BuilderServer(r, builderHost(r)));
+                s.start();
+                String url = s.url(open);
+                ui(() -> addNotice("Visual Builder for " + root.getFileName() + " is open in your browser. If it did not "
+                        + "open, paste this address in the browser (only this computer can use it): " + url
+                        + " [How it works](jrbrain:help:builder)"));
+                browse(url);
+            } catch (IOException | RuntimeException ex) {
+                ui(() -> addError("Visual Builder: " + ex.getMessage()));
+            }
+        });
+    }
+
+    private static void browse(String url) {
+        try {
+            if (java.awt.Desktop.isDesktopSupported()
+                    && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
+                java.awt.Desktop.getDesktop().browse(java.net.URI.create(url));
+                return;
+            }
+        } catch (IOException | RuntimeException ex) {
+            // the IDE's way below
+        }
+        try {
+            org.openide.awt.HtmlBrowser.URLDisplayer.getDefault().showURLExternal(new URL(url));
+        } catch (java.net.MalformedURLException ex) {
+            // the notice has the address
+        }
+    }
+
+    private net.microrepair.jrnetbeansaibrain.core.builder.BuilderServer.Host builderHost(Path projectRoot) {
+        return new net.microrepair.jrnetbeansaibrain.core.builder.BuilderServer.Host() {
+            @Override
+            public net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert.Ai ai() {
+                return laravelAi("Visual Builder", projectRoot);
+            }
+
+            @Override
+            public String aiName() {
+                return Settings.aiEnabled() ? laravelAiName() : "the AI is off";
+            }
+
+            @Override
+            public void review(Path root, String message, List<String> notes,
+                    List<net.microrepair.jrnetbeansaibrain.core.expert.Change> changes) {
+                RP.post(() -> applyBuilder(root, message, notes, changes));
+            }
+
+            @Override
+            public void written(Path root, String message, ChangeJournal.Turn turn) {
+                ui(() -> {
+                    entries.add(new Entry(Entry.Kind.ASSISTANT, "Visual Builder (live): " + message));
+                    dirty = true;
+                    if (current != null && root.equals(current.root)) {
+                        addTurn(turn);
+                    }
+                });
+            }
+
+            @Override
+            public String php() {
+                return Settings.phpCommand();
+            }
+
+            @Override
+            public Path schemaCache() {
+                return LaravelEditor.schemaCache();
+            }
+
+            @Override
+            public void open(Path file, int line) {
+                new NbIde().open(file, line);
+            }
+
+            @Override
+            public String readText(Path file) throws IOException {
+                String text = new NbIde().openText(file);
+                return text != null ? text : java.nio.file.Files.readString(file);
+            }
+
+            @Override
+            public boolean replaceOpen(Path file, String text) {
+                return new NbIde().replaceOpenText(file, text);
+            }
+        };
+    }
+
+    /** Worker thread: the builder's files, offered one by one in this window (one Undo turn). */
+    private void applyBuilder(Path root, String message, List<String> notes,
+            List<net.microrepair.jrnetbeansaibrain.core.expert.Change> changes) {
+        final Choice[] runFor = {null};
+        final boolean[] wasBusy = {false};
+        final Agent[] agent = {null};
+        final String[] problem = {null};
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                openChat();
+                if (current == null || !root.equals(current.root)) {
+                    problem[0] = "Visual Builder: choose the project " + root.getFileName() + " in the list at the top, "
+                            + "then press Build in the builder again.";
+                    return;
+                }
+                if (busy) {
+                    wasBusy[0] = true;
+                    return;
+                }
+                try {
+                    agent[0] = agent();
+                } catch (IOException ex) {
+                    problem[0] = "Visual Builder: " + ex.getMessage();
+                    return;
+                }
+                runFor[0] = current;
+                setBusy(true);
+                status.setText("Visual Builder: " + changes.size() + " files to look at ...");
+            });
+        } catch (InterruptedException | java.lang.reflect.InvocationTargetException ex) {
+            return;
+        }
+        if (wasBusy[0]) {
+            ui(() -> addNotice("Visual Builder: the AI is still working on the last message; press Build in the builder "
+                    + "again when it is done."));
+            return;
+        }
+        if (problem[0] != null) {
+            ui(() -> addError(problem[0]));
+            return;
+        }
+        try {
+            applyCopy(agent[0], runFor[0], changes, "Visual Builder: build the page", message, notes, "Visual Builder");
+        } catch (IOException | Workspace.ToolError | RuntimeException ex) {
+            ui(() -> addError("Visual Builder: " + ex.getMessage()));
+        } finally {
+            ui(() -> {
+                if (current == runFor[0]) {
+                    setBusy(false);
+                }
+            });
+        }
+    }
+
     /** Shows the copy's summary, offers its files one by one (one Undo turn), and records it in the conversation. */
     private void applyCopy(Agent a, Choice runFor, List<net.microrepair.jrnetbeansaibrain.core.expert.Change> changes,
             String userLine, String msg, List<String> planNotes, String what) throws IOException, Workspace.ToolError {
@@ -1713,8 +1881,9 @@ public final class ChatTopComponent extends TopComponent {
 
     /**
      * The Laravel experts (core.expert) try the request: CRUD, new fields, review, automatic fixes, versions. True
-     * when they answered; their changes are offered one by one and form one turn that Undo takes back. They open the
-     * local model only to ask it for the fields of an entity the request does not list ({@code allowAi}).
+     * when they answered; their changes are offered one by one and form one turn that Undo takes back. They ask the AI
+     * (0.11.0: the provider chosen in the "AI:" list, or the offline model while working offline) only for the fields
+     * of an entity the request does not list ({@code allowAi}).
      */
     private boolean runExpert(Agent a, Choice runFor, String question, String file, boolean edit, boolean inHistory,
             boolean allowAi) {
@@ -1727,20 +1896,9 @@ public final class ChatTopComponent extends TopComponent {
         if (runFor == null || runFor.root == null) {
             return false;
         }
-        final boolean builtin = Settings.offlineBuiltin();
-        final ChatClient[] lazy = {null};
-        net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert.Ai ai = !allowAi ? null : msgs -> {
-            if (lazy[0] == null) {
-                ui(() -> status.setText("Laravel expert: asking the offline model which fields to use ..."));
-                ChatClient c = openOffline(8192, 1500);
-                if (c == null) {
-                    throw new IOException("no offline model");
-                }
-                lazy[0] = c;
-            }
-            return lazy[0].chat(msgs, null, new ChatClient.Stream() {
-            }).content.toString();
-        };
+        final String aiName = laravelAiName();
+        net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert.Ai ai = !allowAi ? null
+                : laravelAi("Laravel expert", runFor.root);
         long t0 = System.currentTimeMillis();
         try {
             Path root = runFor.root;
@@ -1809,7 +1967,7 @@ public final class ChatTopComponent extends TopComponent {
                 }
                 status.setText("Laravel expert · " + (accepted.isEmpty() ? "no files changed" : accepted.size()
                         + " file" + (accepted.size() == 1 ? "" : "s") + " changed") + (res.usedAi ? " · asked "
-                        + Settings.offlineModel() : " · no AI") + " · " + String.format(Locale.ROOT, "%.1f s", ms / 1000.0));
+                        + aiName : " · no AI") + " · " + String.format(Locale.ROOT, "%.1f s", ms / 1000.0));
                 dirty = true;
                 if (current == runFor) {
                     saveChat();
@@ -1819,14 +1977,63 @@ public final class ChatTopComponent extends TopComponent {
         } catch (IOException | Workspace.ToolError | RuntimeException ex) {
             ui(() -> addError("Laravel expert: " + ex.getMessage()));
             return true;
-        } finally {
-            if (lazy[0] != null) {
+        }
+    }
+
+    // ---------------------------------------------------------------- 0.11.0: the AI of the Laravel tools
+
+    /** Where the Laravel tools' questions go now: the chosen provider, or the offline model while working offline. */
+    String laravelAiName() {
+        return offline ? Settings.offlineModel() + " (offline)" : Settings.describe(Settings.provider());
+    }
+
+    /**
+     * 0.11.0: the AI that helps the Laravel tools (the experts' field suggestions, the Visual Builder's words): the
+     * provider chosen in the chat's "AI:" list, or the offline model while working offline. Null when the AI features
+     * are off. Each question opens the client (a built-in offline model is released after the answer); with the
+     * privacy filter on, what is sent is scrubbed and the answer restored. Not for the UI thread.
+     */
+    private net.microrepair.jrnetbeansaibrain.core.expert.LaravelExpert.Ai laravelAi(String what, Path root) {
+        if (!Settings.aiEnabled()) {
+            return null;
+        }
+        return msgs -> {
+            boolean local = offline;
+            String name = laravelAiName();
+            ui(() -> status.setText(what + ": asking " + name + " ..."));
+            Provider p = Settings.provider();
+            ChatClient c = local ? openOffline(8192, 2000) : Settings.client(p);
+            if (c == null) {
+                throw new IOException(local ? "the offline model " + Settings.offlineModel() + " does not answer"
+                        : "no AI provider is set up (Tools > AI Brain > AI Providers)");
+            }
+            boolean acquired = local && Settings.offlineBuiltin();
+            formClient = c;
+            try {
+                net.microrepair.jrnetbeansaibrain.core.PrivacyGuard.Vault vault = !local && Settings.privacyOn(p, c)
+                        ? new net.microrepair.jrnetbeansaibrain.core.PrivacyGuard.Vault() : null;
+                List<Map<String, Object>> sent = msgs;
+                if (vault != null) {
+                    List<String> words = Settings.privateWords(root);
+                    sent = new ArrayList<>();
+                    for (Map<String, Object> m : msgs) {
+                        Map<String, Object> x = new java.util.LinkedHashMap<>(m);
+                        if (x.get("content") instanceof String s) {
+                            x.put("content", net.microrepair.jrnetbeansaibrain.core.PrivacyGuard.scrub(s, vault, words).text);
+                        }
+                        sent.add(x);
+                    }
+                }
+                String answer = c.chat(sent, null, new ChatClient.Stream() {
+                }).content.toString();
+                return vault == null ? answer : net.microrepair.jrnetbeansaibrain.core.PrivacyGuard.restore(answer, vault);
+            } finally {
                 formClient = null;
-                if (builtin) {
+                if (acquired) {
                     Settings.runner().release();
                 }
             }
-        }
+        };
     }
 
     /** One question to the local model; its changes are always asked one by one and can be undone. */
